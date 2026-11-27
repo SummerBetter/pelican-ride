@@ -863,7 +863,8 @@ function clearCars() {
   cars.length = 0;
 }
 function laneBlocked(x, z) {
-  return cars.some(c => Math.abs(c.position.x - x) < 1.5 && Math.abs(c.position.z - z) < 14);
+  // 同车道近距 或 邻车道近距（防多车道车墙）
+  return cars.some(c => Math.abs(c.position.z - z) < 14 && Math.abs(c.position.x - x) < 3.5);
 }
 function updateTraffic(dt) {
   // 生成
@@ -901,13 +902,14 @@ function crash() {
   for (const k in input) input[k] = false;
   jumpQueued = false;
   sfx.crash();
-  const best = Math.max(floor0(distance), +(localStorage.getItem('pelican-best') || 0));
-  localStorage.setItem('pelican-best', best);
+  const best = Math.max(Math.floor(distance), loadBest());
+  saveBest(best);
   document.getElementById('crash-stats').innerHTML =
     `里程 <b>${Math.floor(distance)} m</b> · 得分 <b>${score}</b><br>🐟 × ${fish} · 最佳里程 <b>${best} m</b>`;
   document.getElementById('crash-panel').classList.add('show');
 }
-function floor0(n) { return Math.floor(n); }
+function loadBest() { try { return +localStorage.getItem('pelican-best') || 0; } catch { return 0; } }
+function saveBest(v) { try { localStorage.setItem('pelican-best', v); } catch { /* 存储被禁不影响游戏 */ } }
 function reset() {
   clearCars();
   if (window.__clearFish) window.__clearFish();
@@ -1120,7 +1122,7 @@ function anyInput() {
   return input.accel || input.brake || input.left || input.right || input.jump || jumpQueued;
 }
 function laneClear(x) {
-  return !cars.some(c => Math.abs(c.position.x - x) < 1.6 && c.position.z > -35 && c.position.z < 5);
+  return !cars.some(c => Math.abs(c.position.x - x) < 2.0 && c.position.z > -60 && c.position.z < 5);
 }
 function updateIdle(dt) {
   if (state !== 'playing') { idle = false; return; }
@@ -1133,17 +1135,21 @@ function updateIdle(dt) {
     idleTargetX = px;
   }
   if (!idle) return;
-  // 速度缓动到巡航
-  speed += Math.sign(CONFIG.cruise - speed) * Math.min(Math.abs(CONFIG.cruise - speed), 3 * dt);
-  // 自动避车：当前车道不安全时选最近的安全车道
+  // 自动避车：当前车道不安全时选最近的安全车道；被围则减速
+  let boxed = false;
   if (!laneClear(px)) {
     const candidates = [-4.2, -1.8, 1.8, 4.2].filter(laneClear);
     if (candidates.length) {
       idleTargetX = candidates.reduce((a, b) => Math.abs(a - px) < Math.abs(b - px) ? a : b);
+    } else {
+      boxed = true;
     }
   } else if (Math.abs(idleTargetX - px) < 0.1) {
     idleTargetX = px;
   }
+  // 速度缓动：被围时降到 minSpeed，否则回巡航
+  const targetSpeed = boxed ? CONFIG.minSpeed : CONFIG.cruise;
+  speed += Math.sign(targetSpeed - speed) * Math.min(Math.abs(targetSpeed - speed), (boxed ? 10 : 3) * dt);
   const dir = Math.sign(idleTargetX - px);
   if (Math.abs(idleTargetX - px) > 0.05) {
     px = Math.max(-CONFIG.playerClamp, Math.min(CONFIG.playerClamp, px + dir * 4 * dt));
@@ -1174,8 +1180,13 @@ function updateIntro(dt) {
   camera.lookAt(introLook);
   if (introT >= INTRO_DUR) enterReady();
 }
+function clearInput() {
+  for (const k in input) input[k] = false;
+  jumpQueued = false;
+}
 function enterReady() {
   state = 'ready';
+  clearInput();
   introPath.getPoint(1, camera.position);
   camera.lookAt(introLookB);
   readyOverlay.classList.add('show');
@@ -1183,6 +1194,7 @@ function enterReady() {
 function startGame() {
   readyOverlay.classList.remove('show');
   state = 'playing';
+  clearInput();
   lastInputTime = performance.now() / 1000;
   lookCur.set(px * CONFIG.camLook.x, CONFIG.camLook.y, CONFIG.camLook.z);
 }
@@ -1260,11 +1272,11 @@ function render() {
 }
 let prev = performance.now();
 function loop(now) {
+  requestAnimationFrame(loop); // 先注册，任何异常都不会杀死循环
   const dt = Math.min((now - prev) / 1000, CONFIG.dtMax);
   prev = now;
   if (!window.__PELICAN__.pauseLoop) update(dt);
   render();
-  requestAnimationFrame(loop);
 }
 requestAnimationFrame(loop);
 </script>

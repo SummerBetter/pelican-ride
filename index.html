@@ -133,7 +133,7 @@ window.__PELICAN__ = {
   start() { state = 'playing'; },
   reset() {
     speed = CONFIG.cruise; px = 1.8; py = 0; vy = 0;
-    distance = 0; fish = 0; score = 0;
+    distance = 0; fish = 0; score = 0; crashTime = 0;
     for (const k in input) input[k] = false;
     state = 'playing';
   },
@@ -708,21 +708,23 @@ function buildPelican() {
     placeLeg(legL, footL, hipL, pedalL);
     placeLeg(legR, footR, hipR, pedalR);
   }
-  function crashPose(t) {
-    // t: 撞车后经过秒数
+  function crashPose(t, targetGroup = group, targetFeathers = feathers, baseY = 0) {
+    // t: 撞车后经过秒数；可作用于主 group 或头像克隆件
     const k = Math.min(t / 0.6, 1);
-    group.rotation.z = k * 1.35;
-    group.rotation.x = k * 0.3;
-    if (t < 0.05 && !feathers[0].visible) {
-      for (const f of feathers) {
+    targetGroup.rotation.z = k * 1.35;
+    targetGroup.rotation.x = k * 0.3;
+    // 摔倒飞出：短暂向上弹起再落回（叠加在 baseY 上，主世界由 update 覆写 y）
+    targetGroup.position.y = baseY + Math.sin(Math.min(t / 0.5, 1) * Math.PI) * 0.5;
+    if (t < 0.05 && !targetFeathers[0].visible) {
+      for (const f of targetFeathers) {
         f.visible = true;
         f.position.set(0, 1.3, 0);
         f.userData.v.set((Math.random() - 0.5) * 5, 2 + Math.random() * 3, (Math.random() - 0.5) * 5);
         f.material.opacity = 1;
       }
     }
-    for (const f of feathers) {
-      if (!f.visible) return;
+    for (const f of targetFeathers) {
+      if (!f.visible) continue;
       f.userData.v.y -= 6 * 0.016;
       f.position.addScaledVector(f.userData.v, 0.016);
       f.rotation.x += f.userData.spin * 0.016;
@@ -731,9 +733,10 @@ function buildPelican() {
       if (t > 1.6) f.visible = false;
     }
   }
-  function resetPose() {
-    group.rotation.set(0, 0, 0);
-    for (const f of feathers) f.visible = false;
+  function resetPose(targetGroup = group, targetFeathers = feathers) {
+    targetGroup.rotation.set(0, 0, 0);
+    targetGroup.position.y = 0;
+    for (const f of targetFeathers) f.visible = false;
   }
   return { group, update, crashPose, resetPose, head, wheels: [wheelF, wheelR], pedals: crank, eyes,
     spin: () => spin, headYaw: () => headYaw, pitch: () => pitch };
@@ -771,6 +774,9 @@ const pWheelR = portraitModel.getObjectByName('wheelR');
 const pCrank = portraitModel.getObjectByName('crank');
 const pEyeL = portraitModel.getObjectByName('eyeL');
 const pEyeR = portraitModel.getObjectByName('eyeR');
+// 头像克隆件里的羽毛（PlaneGeometry 网格），供撞车迸溅
+const pFeathers = [];
+portraitModel.traverse(o => { if (o.isMesh && o.geometry?.type === 'PlaneGeometry') pFeathers.push(o); });
 const portraitCam = new THREE.PerspectiveCamera(34, 1, 0.1, 50);
 portraitCam.position.set(0, 1.5, -3.4);
 portraitCam.lookAt(0, 1.25, 0);
@@ -782,16 +788,21 @@ function renderPortrait() {
   if (pHead) { pHead.rotation.y = pelican.headYaw(); pHead.rotation.z = pelican.head.rotation.z; }
   if (pEyeL) pEyeL.scale.y = pelican.eyes[0].scale.y;
   if (pEyeR) pEyeR.scale.y = pelican.eyes[1].scale.y;
-  // 与主世界联动：转向倾斜 / 俯仰 / 跳跃位移
-  portraitModel.rotation.z = pelican.group.rotation.z;
-  portraitModel.rotation.x = pelican.pitch();
-  portraitModel.position.y = pelican.group.position.y * 0.35;
+  // 与主世界联动：撞车摔倒飞出 / 转向倾斜 / 俯仰 / 跳跃位移
+  if (state === 'crashed') {
+    pelican.crashPose(crashTime, portraitModel, pFeathers, 0);
+  } else {
+    portraitModel.rotation.set(pelican.pitch(), 0, pelican.group.rotation.z);
+    portraitModel.position.y = pelican.group.position.y * 0.35;
+    for (const f of pFeathers) f.visible = false;
+  }
   portraitRenderer.render(portraitScene, portraitCam);
 }
 window.__PELICAN__.pitch = pelican.pitch;
 Object.defineProperty(window.__PELICAN__, 'portraitRoll', { get: () => portraitModel.rotation.z });
 Object.defineProperty(window.__PELICAN__, 'portraitPitch', { get: () => portraitModel.rotation.x });
 Object.defineProperty(window.__PELICAN__, 'portraitY', { get: () => portraitModel.position.y });
+Object.defineProperty(window.__PELICAN__, 'crashT', { get: () => crashTime });
 window.__PELICAN__.setCam = (x, y, z, lx, ly, lz) => {
   camera.position.set(x, y, z);
   camera.lookAt(lx, ly, lz);
@@ -951,7 +962,7 @@ function reset() {
   clearCars();
   if (window.__clearFish) window.__clearFish();
   speed = CONFIG.cruise; px = 1.8; py = 0; vy = 0;
-  distance = 0; fish = 0; score = 0;
+  distance = 0; fish = 0; score = 0; crashTime = 0;
   for (const k in input) input[k] = false;
   jumpQueued = false;
   pelican.resetPose();

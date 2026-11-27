@@ -906,6 +906,46 @@ function updateHUD() {
 window.__PELICAN__.spawnFish = spawnFish;
 Object.defineProperty(window.__PELICAN__, 'fishCount', { get: () => fishes.length });
 
+// ============ IDLE：闲置自动巡航 ============
+let idle = false;
+let idleTargetX = 1.8;
+function anyInput() {
+  return input.accel || input.brake || input.left || input.right || input.jump || jumpQueued;
+}
+function laneClear(x) {
+  return !cars.some(c => Math.abs(c.position.x - x) < 1.6 && c.position.z > -35 && c.position.z < 5);
+}
+function updateIdle(dt) {
+  if (state !== 'playing') { idle = false; return; }
+  if (anyInput()) {
+    idle = false;
+    lastInputTime = performance.now() / 1000;
+    return;
+  }
+  if (!idle && performance.now() / 1000 - lastInputTime > CONFIG.idleDelay) {
+    idle = true;
+    idleTargetX = px;
+  }
+  if (!idle) return;
+  // 速度缓动到巡航
+  speed += Math.sign(CONFIG.cruise - speed) * Math.min(Math.abs(CONFIG.cruise - speed), 3 * dt);
+  // 自动避车：当前车道不安全时选最近的安全车道
+  if (!laneClear(px)) {
+    const candidates = [-4.2, -1.8, 1.8, 4.2].filter(laneClear);
+    if (candidates.length) {
+      idleTargetX = candidates.reduce((a, b) => Math.abs(a - px) < Math.abs(b - px) ? a : b);
+    }
+  } else if (Math.abs(idleTargetX - px) < 0.1) {
+    idleTargetX = px;
+  }
+  const dir = Math.sign(idleTargetX - px);
+  if (Math.abs(idleTargetX - px) > 0.05) {
+    px = Math.max(-CONFIG.playerClamp, Math.min(CONFIG.playerClamp, px + dir * 4 * dt));
+  }
+}
+window.__PELICAN__.forceIdle = () => { idle = true; idleTargetX = px; lastInputTime = performance.now() / 1000 - CONFIG.idleDelay - 1; };
+Object.defineProperty(window.__PELICAN__, 'idle', { get: () => idle });
+
 // ============ INTRO：入场运镜 ============
 const introPath = new THREE.CatmullRomCurve3([
   new THREE.Vector3(-70, 45, -120),
@@ -973,11 +1013,12 @@ function update(dt) {
       py += vy * dt;
       if (py <= 0) { py = 0; vy = 0; }
     }
+    updateIdle(dt);
     distance += speed * dt;
     score = Math.floor(distance) + fish * 50;
     updateTraffic(dt);
     updateFish(dt);
-    pelican.update(dt, speed, steerDir, false);
+    pelican.update(dt, speed, steerDir, idle);
   } else if (state === 'crashed') {
     crashTime += dt;
     pelican.crashPose(crashTime);
@@ -996,9 +1037,10 @@ function update(dt) {
   env.update(dt, speed);
   // 追尾相机
   if (!window.__camLock && state !== 'intro' && state !== 'ready') {
-    camTarget.set(px * CONFIG.camPos.x, CONFIG.camPos.y + py * 0.5, CONFIG.camPos.z);
+    const idleOff = idle ? 1 : 0;
+    camTarget.set(px * CONFIG.camPos.x - 3.2 * idleOff, CONFIG.camPos.y + py * 0.5 + 0.8 * idleOff, CONFIG.camPos.z + 1.0 * idleOff);
     camera.position.lerp(camTarget, Math.min(1, CONFIG.camLerp * dt));
-    lookTarget.set(px * CONFIG.camLook.x, CONFIG.camLook.y + py * 0.5, CONFIG.camLook.z);
+    lookTarget.set(px * CONFIG.camLook.x - 4 * idleOff, CONFIG.camLook.y + py * 0.5, CONFIG.camLook.z);
     lookCur.lerp(lookTarget, Math.min(1, CONFIG.camLerp * dt));
     camera.lookAt(lookCur);
     const fov = CONFIG.fovBase + ((speed - CONFIG.cruise) / (CONFIG.maxSpeed - CONFIG.cruise)) * CONFIG.fovSpeed;

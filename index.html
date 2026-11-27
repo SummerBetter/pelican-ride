@@ -136,14 +136,249 @@ sun.shadow.camera.top = 40; sun.shadow.camera.bottom = -40;
 sun.shadow.camera.far = 200;
 scene.add(sun);
 
-// 占位地面（Task 2 替换为完整环境）
-const ground = new THREE.Mesh(
-  new THREE.PlaneGeometry(400, 400),
-  new THREE.MeshStandardMaterial({ color: 0x4a7c59 })
-);
-ground.rotation.x = -Math.PI / 2;
-ground.receiveShadow = true;
-scene.add(ground);
+// ============ ENV：海边环境 ============
+function buildEnvironment(scene) {
+  const scroll = []; // { obj, span } 按 speed 滚动并回收
+  const addScroll = (obj, span) => { scene.add(obj); scroll.push({ obj, span }); };
+
+  // 天空穹顶
+  const sky = new THREE.Mesh(
+    new THREE.SphereGeometry(480, 24, 12),
+    new THREE.ShaderMaterial({
+      side: THREE.BackSide, depthWrite: false, fog: false,
+      uniforms: {
+        top: { value: new THREE.Color(0x2f7fd0) },
+        mid: { value: new THREE.Color(0x9fd4ef) },
+        bot: { value: new THREE.Color(0xfdf3dc) },
+      },
+      vertexShader: `varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+      fragmentShader: `varying vec3 vP; uniform vec3 top; uniform vec3 mid; uniform vec3 bot;
+        void main(){ float h = normalize(vP).y;
+          vec3 c = h > 0.12 ? mix(mid, top, smoothstep(0.12, 0.65, h)) : mix(bot, mid, smoothstep(-0.05, 0.12, h));
+          gl_FragColor = vec4(c, 1.0); }`,
+    })
+  );
+  scene.add(sky);
+
+  // 太阳
+  const sunDisc = new THREE.Mesh(
+    new THREE.CircleGeometry(16, 32),
+    new THREE.MeshBasicMaterial({ color: 0xfff6cf, fog: false })
+  );
+  sunDisc.position.set(-150, 130, -330);
+  sunDisc.lookAt(0, 0, 0);
+  scene.add(sunDisc);
+
+  // 云
+  const cloudMat = new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false, transparent: true, opacity: 0.9 });
+  for (let i = 0; i < 7; i++) {
+    const cloud = new THREE.Group();
+    for (let j = 0; j < 3; j++) {
+      const puff = new THREE.Mesh(new THREE.SphereGeometry(6 + Math.random() * 5, 10, 8), cloudMat);
+      puff.position.set(j * 8 - 8, Math.random() * 2, Math.random() * 4);
+      puff.scale.y = 0.45;
+      cloud.add(puff);
+    }
+    cloud.position.set(-200 + Math.random() * 400, 70 + Math.random() * 50, -250 - Math.random() * 120);
+    scene.add(cloud);
+  }
+
+  // 海面（左侧，顶点波浪动画）
+  const oceanGeo = new THREE.PlaneGeometry(400, 500, 48, 48);
+  oceanGeo.rotateX(-Math.PI / 2);
+  const ocean = new THREE.Mesh(oceanGeo, new THREE.MeshPhongMaterial({
+    color: 0x1a6b9a, specular: 0xbfe8ff, shininess: 90, flatShading: true,
+  }));
+  ocean.position.set(-214, -0.35, -100);
+  scene.add(ocean);
+  const oceanPos = oceanGeo.attributes.position;
+
+  // 泡沫条 + 沙滩
+  const foam = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.6, 500),
+    new THREE.MeshBasicMaterial({ color: 0xeaf7fb, transparent: true, opacity: 0.85 })
+  );
+  foam.rotation.x = -Math.PI / 2;
+  foam.position.set(-13.6, -0.12, -100);
+  scene.add(foam);
+  const sand = new THREE.Mesh(
+    new THREE.PlaneGeometry(7.5, 500),
+    new THREE.MeshStandardMaterial({ color: 0xe8d5a3, roughness: 1 })
+  );
+  sand.rotation.x = -Math.PI / 2;
+  sand.position.set(-9.9, -0.06, -100);
+  sand.receiveShadow = true;
+  scene.add(sand);
+
+  // 公路
+  const road = new THREE.Mesh(
+    new THREE.PlaneGeometry(12.4, 500),
+    new THREE.MeshStandardMaterial({ color: 0x3d4148, roughness: 0.95 })
+  );
+  road.rotation.x = -Math.PI / 2;
+  road.position.set(0, 0, -100);
+  road.receiveShadow = true;
+  scene.add(road);
+  const lineMat = (c) => new THREE.MeshBasicMaterial({ color: c });
+  for (const [x, w, c] of [[-0.14, 0.12, 0xd9b23a], [0.14, 0.12, 0xd9b23a], [-5.85, 0.16, 0xe8e8e8], [5.85, 0.16, 0xe8e8e8]]) {
+    const line = new THREE.Mesh(new THREE.PlaneGeometry(w, 500), lineMat(c));
+    line.rotation.x = -Math.PI / 2;
+    line.position.set(x, 0.012, -100);
+    scene.add(line);
+  }
+  // 滚动虚线车道标
+  const dashGeo = new THREE.PlaneGeometry(0.14, 2.4);
+  const dashMat = lineMat(0xf2f2f2);
+  let markings = 0;
+  for (const x of [-3, 3]) {
+    for (let z = -240; z < 20; z += 8) {
+      const dash = new THREE.Mesh(dashGeo, dashMat);
+      dash.rotation.x = -Math.PI / 2;
+      dash.position.set(x, 0.012, z);
+      addScroll(dash, 260);
+      markings++;
+    }
+  }
+
+  // 右侧草地
+  const grass = new THREE.Mesh(
+    new THREE.PlaneGeometry(120, 500),
+    new THREE.MeshStandardMaterial({ color: 0x6f9e5f, roughness: 1 })
+  );
+  grass.rotation.x = -Math.PI / 2;
+  grass.position.set(66.5, -0.04, -100);
+  grass.receiveShadow = true;
+  scene.add(grass);
+
+  // 棕榈树（3 种变体）
+  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x8a6a48, roughness: 1 });
+  const leafMat = new THREE.MeshStandardMaterial({ color: 0x3f8f4a, roughness: 0.9, side: THREE.DoubleSide });
+  function makePalm(variant) {
+    const g = new THREE.Group();
+    const h = 5 + variant * 1.2;
+    const lean = 0.12 + variant * 0.08;
+    let px0 = 0, py0 = 0;
+    for (let i = 0; i < 5; i++) {
+      const seg = new THREE.Mesh(new THREE.CylinderGeometry(0.16 - i * 0.015, 0.2 - i * 0.015, h / 5 + 0.1, 7), trunkMat);
+      const nx = px0 + lean * (i + 1) * 0.35, ny = py0 + h / 5;
+      seg.position.set((px0 + nx) / 2, (py0 + ny) / 2, 0);
+      seg.rotation.z = -Math.atan2(nx - px0, ny - py0);
+      seg.castShadow = true;
+      g.add(seg);
+      px0 = nx; py0 = ny;
+    }
+    for (let i = 0; i < 7; i++) {
+      const leaf = new THREE.Mesh(new THREE.ConeGeometry(0.42, 3.2, 4), leafMat);
+      const a = (i / 7) * Math.PI * 2;
+      leaf.position.set(px0 + Math.cos(a) * 1.3, py0 + 0.25, Math.sin(a) * 1.3);
+      leaf.rotation.set(Math.sin(a) * 1.25, 0, -Math.cos(a) * 1.25);
+      leaf.scale.set(1, 1, 0.28);
+      leaf.castShadow = true;
+      g.add(leaf);
+    }
+    return g;
+  }
+  let palms = 0;
+  for (let z = -240; z < 20; z += 17) {
+    const palm = makePalm(Math.floor(Math.random() * 3));
+    palm.position.set(8.5 + Math.random() * 5, 0, z + Math.random() * 6);
+    palm.rotation.y = Math.random() * Math.PI * 2;
+    addScroll(palm, 260);
+    palms++;
+  }
+
+  // 礁石（沙滩侧）
+  const rockMat = new THREE.MeshStandardMaterial({ color: 0x8d8d85, roughness: 1, flatShading: true });
+  for (let z = -240; z < 20; z += 31) {
+    const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.6 + Math.random() * 0.9, 0), rockMat);
+    rock.position.set(-11 - Math.random() * 2, 0.2, z + Math.random() * 10);
+    rock.rotation.set(Math.random(), Math.random(), Math.random());
+    rock.castShadow = true;
+    addScroll(rock, 260);
+  }
+
+  // 护栏柱（路右缘）
+  const postMat = new THREE.MeshStandardMaterial({ color: 0xd8d8d0, roughness: 0.8 });
+  for (let z = -240; z < 20; z += 10) {
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.7, 0.12), postMat);
+    post.position.set(6.4, 0.35, z);
+    post.castShadow = true;
+    addScroll(post, 260);
+  }
+
+  // 远山 + 灯塔（静态远景）
+  const hillMat = new THREE.MeshStandardMaterial({ color: 0x5e7d8a, roughness: 1, flatShading: true });
+  for (const [x, z, r, h] of [[60, -230, 45, 26], [110, -250, 60, 34], [-40, -260, 50, 20], [160, -220, 40, 22]]) {
+    const hill = new THREE.Mesh(new THREE.ConeGeometry(r, h, 7), hillMat);
+    hill.position.set(x, h / 2 - 2, z);
+    scene.add(hill);
+  }
+  const lighthouse = new THREE.Group();
+  for (let i = 0; i < 4; i++) {
+    const band = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.6 - i * 0.18, 1.8 - i * 0.18, 3, 12),
+      new THREE.MeshStandardMaterial({ color: i % 2 ? 0xc0392b : 0xf5f0e6, roughness: 0.7 })
+    );
+    band.position.y = 1.5 + i * 3;
+    lighthouse.add(band);
+  }
+  const lamp = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.1, 1.6, 12),
+    new THREE.MeshBasicMaterial({ color: 0xffe9a0 }));
+  lamp.position.y = 13.2;
+  lighthouse.add(lamp);
+  const cap = new THREE.Mesh(new THREE.ConeGeometry(1.4, 1.4, 12),
+    new THREE.MeshStandardMaterial({ color: 0xc0392b }));
+  cap.position.y = 14.7;
+  lighthouse.add(cap);
+  lighthouse.position.set(-26, 0, -190);
+  scene.add(lighthouse);
+
+  // 海鸥
+  const gullMat = new THREE.MeshBasicMaterial({ color: 0xfafafa, side: THREE.DoubleSide });
+  const gulls = [];
+  for (let i = 0; i < 5; i++) {
+    const gull = new THREE.Group();
+    const wingGeo = new THREE.PlaneGeometry(1.1, 0.32);
+    const wl = new THREE.Mesh(wingGeo, gullMat);
+    const wr = new THREE.Mesh(wingGeo, gullMat);
+    wl.position.x = -0.55; wr.position.x = 0.55;
+    gull.add(wl, wr);
+    gull.userData = { wl, wr, phase: Math.random() * 6, cx: -20 - Math.random() * 30, cz: -30 - Math.random() * 60, r: 8 + Math.random() * 10, h: 8 + Math.random() * 8 };
+    scene.add(gull);
+    gulls.push(gull);
+  }
+
+  let t = 0;
+  function update(dt, spd) {
+    t += dt;
+    // 波浪
+    for (let i = 0; i < oceanPos.count; i++) {
+      const x = oceanPos.getX(i), z = oceanPos.getZ(i);
+      oceanPos.setY(i, Math.sin(x * 0.12 + t * 1.4) * 0.35 + Math.cos(z * 0.1 + t * 0.9) * 0.3);
+    }
+    oceanPos.needsUpdate = true;
+    oceanGeo.computeVertexNormals();
+    foam.material.opacity = 0.65 + Math.sin(t * 1.4) * 0.2;
+    // 滚动回收
+    for (const s of scroll) {
+      s.obj.position.z += spd * dt;
+      if (s.obj.position.z > 20) s.obj.position.z -= s.span;
+    }
+    // 海鸥绕飞 + 拍翅
+    for (const g of gulls) {
+      const u = g.userData;
+      const a = t * 0.35 + u.phase;
+      g.position.set(u.cx + Math.cos(a) * u.r, u.h + Math.sin(t * 0.8 + u.phase) * 1.2, u.cz + Math.sin(a) * u.r);
+      g.rotation.y = -a;
+      const flap = Math.sin(t * 7 + u.phase) * 0.55;
+      u.wl.rotation.y = flap; u.wr.rotation.y = -flap;
+    }
+  }
+  return { update, info: () => ({ palms, markings, gulls: gulls.length }), oceanY: (i) => oceanPos.getY(i) };
+}
+const env = buildEnvironment(scene);
+window.__PELICAN__.envInfo = env.info;
+window.__PELICAN__.oceanY = env.oceanY;
 
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
@@ -153,7 +388,7 @@ addEventListener('resize', () => {
 
 // ============ 主循环 ============
 function update(dt) {
-  // Task 4 接入完整物理
+  env.update(dt, speed); // Task 4 接入完整物理
 }
 function render() {
   renderer.render(scene, camera);

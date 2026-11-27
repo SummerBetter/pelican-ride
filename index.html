@@ -19,6 +19,7 @@
   #fatal { background: rgba(8, 18, 30, .92); }
   #fatal h1 { font-size: 26px; font-weight: 600; }
   #fatal p { font-size: 15px; opacity: .75; }
+  #crash-panel { background: rgba(10, 22, 36, .78); backdrop-filter: blur(4px); }
   #hud {
     position: fixed; top: 14px; left: 16px; z-index: 10;
     color: #fff; font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
@@ -33,6 +34,11 @@
 <canvas id="game"></canvas>
 <div id="hud"></div>
 <div id="fatal" class="overlay"><h1>😵 加载失败</h1><p id="fatal-msg"></p></div>
+<div id="crash-panel" class="overlay">
+  <h1 style="font-size:34px">🪶 摔倒了！</h1>
+  <div id="crash-stats" style="font-size:17px;line-height:2"></div>
+  <button id="restart-btn" style="margin-top:8px;padding:12px 34px;font-size:17px;border:none;border-radius:24px;background:#f5a623;color:#3a2a00;font-weight:700;cursor:pointer;font-family:inherit">再来一次（R）</button>
+</div>
 
 <script type="module">
 // ============ CONFIG ============
@@ -42,7 +48,7 @@ const CONFIG = {
   cruise: 14, minSpeed: 8, maxSpeed: 30,
   accel: 10, brake: 16, relax: 2,
   steerSpeed: 8, lean: 0.25,
-  jumpV: 8.5, gravity: -22,
+  jumpV: 9.2, gravity: -22,
   playerHalfW: 0.5, playerHalfL: 0.9,
   carSpawnZ: -150, despawnZ: 15,
   idleDelay: 5,
@@ -627,6 +633,160 @@ addEventListener('resize', () => {
 });
 
 // ============ 主循环 ============
+// ============ TRAFFIC：车辆 + 碰撞 + 结算 ============
+const CAR_COLORS = [0xc0392b, 0x2980b9, 0x27ae60, 0xf39c12, 0x8e44ad, 0xecf0f1, 0x34495e];
+const cars = [];
+let spawnTimer = 1.5, crashTime = 0;
+const sfx = { pickup() {}, jump() {}, crash() {} }; // Task 9 接实
+
+function makeCar(kind) {
+  const g = new THREE.Group();
+  const color = CAR_COLORS[Math.floor(Math.random() * CAR_COLORS.length)];
+  const bodyMat = new THREE.MeshStandardMaterial({ color, roughness: 0.35, metalness: 0.4 });
+  const glassMat = new THREE.MeshStandardMaterial({ color: 0x9fc9e8, roughness: 0.15, metalness: 0.6 });
+  const wheelGeo = new THREE.CylinderGeometry(0.32, 0.32, 0.22, 12);
+  const wheelMat = new THREE.MeshStandardMaterial({ color: 0x181818, roughness: 0.9 });
+  const addWheels = (w, l, y) => {
+    for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+      const wh = new THREE.Mesh(wheelGeo, wheelMat);
+      wh.rotation.z = Math.PI / 2;
+      wh.position.set(sx * w, y, sz * l);
+      wh.castShadow = true;
+      g.add(wh);
+    }
+  };
+  let halfW, halfL, height;
+  if (kind === 'truck') {
+    halfW = 1.1; halfL = 3.2; height = 2.4;
+    const cab = new THREE.Mesh(new THREE.BoxGeometry(2.0, 1.5, 1.4), bodyMat);
+    cab.position.set(0, 1.05, -2.3);
+    cab.castShadow = true;
+    const box = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.9, 4.4),
+      new THREE.MeshStandardMaterial({ color: 0xd8d8d2, roughness: 0.7 }));
+    box.position.set(0, 1.35, 0.7);
+    box.castShadow = true;
+    const windshield = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.6, 0.1), glassMat);
+    windshield.position.set(0, 1.35, -3.0);
+    g.add(cab, box, windshield);
+    addWheels(1.0, 2.4, 0.32);
+  } else {
+    halfW = 0.9; halfL = 2.0; height = 1.0;
+    const body = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.55, 4.0), bodyMat);
+    body.position.y = 0.55;
+    body.castShadow = true;
+    const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.5, 2.0), glassMat);
+    cabin.position.set(0, 1.05, 0.15);
+    cabin.castShadow = true;
+    g.add(body, cabin);
+    addWheels(0.85, 1.3, 0.32);
+    // 车头灯/尾灯（朝 -z 为前）
+    for (const s of [-1, 1]) {
+      const hl = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.12, 0.06),
+        new THREE.MeshBasicMaterial({ color: 0xfff2b0 }));
+      hl.position.set(s * 0.6, 0.6, -2.0);
+      const tl = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.12, 0.06),
+        new THREE.MeshBasicMaterial({ color: 0xd03030 }));
+      tl.position.set(s * 0.6, 0.6, 2.0);
+      g.add(hl, tl);
+    }
+  }
+  g.userData = { halfW, halfL, height, kind, dir: 1, carSpeed: 10, active: false };
+  g.visible = false;
+  scene.add(g);
+  return g;
+}
+const carPool = [];
+function getCar(kind) {
+  let c = carPool.find(c => !c.userData.active && c.userData.kind === kind);
+  if (!c) { c = makeCar(kind); carPool.push(c); }
+  return c;
+}
+function spawnCar(x, z, dir, kind) {
+  kind = kind || (Math.random() < 0.22 ? 'truck' : 'sedan');
+  const c = getCar(kind);
+  const u = c.userData;
+  u.active = true; u.dir = dir;
+  u.carSpeed = dir === 1 ? 8 + Math.random() * 4 : 10 + Math.random() * 4;
+  c.position.set(x, 0, z);
+  c.rotation.y = dir === 1 ? 0 : Math.PI;
+  c.visible = true;
+  cars.push(c);
+  return c;
+}
+function clearCars() {
+  for (const c of cars) { c.userData.active = false; c.visible = false; }
+  cars.length = 0;
+}
+function laneBlocked(x, z) {
+  return cars.some(c => Math.abs(c.position.x - x) < 1.5 && Math.abs(c.position.z - z) < 14);
+}
+function updateTraffic(dt) {
+  // 生成
+  spawnTimer -= dt;
+  if (spawnTimer <= 0 && state === 'playing' && distance > 20 && window.__PELICAN__.autoSpawn) {
+    const difficulty = 1 + Math.min(distance / 1000, 1);
+    spawnTimer = (1.2 + Math.random() * 1.2) / difficulty;
+    const dir = Math.random() < 0.5 ? 1 : -1;
+    const lanes = dir === 1 ? CONFIG.lanes.same : CONFIG.lanes.oncoming;
+    const x = lanes[Math.floor(Math.random() * lanes.length)];
+    if (!laneBlocked(x, CONFIG.carSpawnZ)) spawnCar(x, CONFIG.carSpawnZ, dir);
+  }
+  // 移动 + 回收 + 碰撞
+  for (let i = cars.length - 1; i >= 0; i--) {
+    const c = cars[i], u = c.userData;
+    const rel = u.dir === 1 ? speed - u.carSpeed : speed + u.carSpeed;
+    c.position.z += rel * dt;
+    if (c.position.z > CONFIG.despawnZ) {
+      u.active = false; c.visible = false;
+      cars.splice(i, 1);
+      continue;
+    }
+    if (state === 'playing' &&
+        Math.abs(c.position.x - px) < u.halfW + CONFIG.playerHalfW &&
+        Math.abs(c.position.z) < u.halfL + CONFIG.playerHalfL &&
+        py < u.height) {
+      crash();
+    }
+  }
+}
+function crash() {
+  state = 'crashed';
+  crashTime = 0;
+  speed = 0;
+  for (const k in input) input[k] = false;
+  jumpQueued = false;
+  sfx.crash();
+  const best = Math.max(floor0(distance), +(localStorage.getItem('pelican-best') || 0));
+  localStorage.setItem('pelican-best', best);
+  document.getElementById('crash-stats').innerHTML =
+    `里程 <b>${Math.floor(distance)} m</b> · 得分 <b>${score}</b><br>🐟 × ${fish} · 最佳里程 <b>${best} m</b>`;
+  document.getElementById('crash-panel').classList.add('show');
+}
+function floor0(n) { return Math.floor(n); }
+function reset() {
+  clearCars();
+  if (window.__clearFish) window.__clearFish();
+  speed = CONFIG.cruise; px = 1.8; py = 0; vy = 0;
+  distance = 0; fish = 0; score = 0;
+  for (const k in input) input[k] = false;
+  jumpQueued = false;
+  pelican.resetPose();
+  document.getElementById('crash-panel').classList.remove('show');
+  state = 'playing';
+  spawnTimer = 1.5;
+  lastInputTime = performance.now() / 1000;
+}
+document.getElementById('restart-btn').addEventListener('click', reset);
+addEventListener('keydown', (e) => {
+  if (e.code === 'KeyR' && state === 'crashed') reset();
+});
+window.__PELICAN__.spawnCar = spawnCar;
+window.__PELICAN__.reset = reset;
+window.__PELICAN__.autoSpawn = true;
+window.__PELICAN__.step = (dt) => update(dt); // 测试用确定性物理步进
+window.__PELICAN__.pauseLoop = false;
+Object.defineProperty(window.__PELICAN__, 'carCount', { get: () => cars.length });
+
 // ============ PHYSICS ============
 const camTarget = new THREE.Vector3();
 const lookTarget = new THREE.Vector3();
@@ -650,7 +810,12 @@ function update(dt) {
     }
     distance += speed * dt;
     score = Math.floor(distance) + fish * 50;
+    updateTraffic(dt);
     pelican.update(dt, speed, steerDir, false);
+  } else if (state === 'crashed') {
+    crashTime += dt;
+    pelican.crashPose(crashTime);
+    updateTraffic(dt);
   } else {
     pelican.update(dt, speed, 0, false);
   }
@@ -674,7 +839,7 @@ let prev = performance.now();
 function loop(now) {
   const dt = Math.min((now - prev) / 1000, CONFIG.dtMax);
   prev = now;
-  update(dt);
+  if (!window.__PELICAN__.pauseLoop) update(dt);
   render();
   requestAnimationFrame(loop);
 }

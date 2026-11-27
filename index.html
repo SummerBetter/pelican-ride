@@ -380,6 +380,240 @@ const env = buildEnvironment(scene);
 window.__PELICAN__.envInfo = env.info;
 window.__PELICAN__.oceanY = env.oceanY;
 
+// ============ PELICAN：卡通鹈鹕 + 自行车 ============
+function buildPelican() {
+  const group = new THREE.Group(); // 朝向 -z
+  const bike = new THREE.Group();
+  group.add(bike);
+
+  const frameMat = new THREE.MeshStandardMaterial({ color: 0xd94f3d, roughness: 0.4, metalness: 0.3 });
+  const tireMat = new THREE.MeshStandardMaterial({ color: 0x222222, roughness: 0.9 });
+  const rimMat = new THREE.MeshStandardMaterial({ color: 0xcccccc, metalness: 0.7, roughness: 0.3 });
+  const whiteMat = new THREE.MeshStandardMaterial({ color: 0xfdfdf5, roughness: 0.85 });
+  const orangeMat = new THREE.MeshStandardMaterial({ color: 0xf5a623, roughness: 0.6 });
+  const pouchMat = new THREE.MeshStandardMaterial({ color: 0xf7c873, roughness: 0.7 });
+  const blackMat = new THREE.MeshStandardMaterial({ color: 0x1a1a1a, roughness: 0.4 });
+
+  const shadowOn = (m) => { m.castShadow = true; return m; };
+
+  // 车轮（torus 胎 + 辐条），轮轴沿 x
+  function makeWheel() {
+    const w = new THREE.Group();
+    const tire = shadowOn(new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.055, 10, 24), tireMat));
+    tire.rotation.y = Math.PI / 2;
+    w.add(tire);
+    for (let i = 0; i < 6; i++) {
+      const spoke = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.62, 5), rimMat);
+      spoke.rotation.x = (i / 6) * Math.PI;
+      w.add(spoke);
+    }
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.1, 8), rimMat);
+    hub.rotation.z = Math.PI / 2;
+    w.add(hub);
+    return w;
+  }
+  const wheelF = makeWheel(), wheelR = makeWheel();
+  wheelF.position.set(0, 0.34, -0.62);
+  wheelR.position.set(0, 0.34, 0.62);
+  bike.add(wheelF, wheelR);
+
+  // 车架：圆柱连接关键点
+  function tube(a, b, r, mat) {
+    const dir = new THREE.Vector3().subVectors(b, a);
+    const len = dir.length();
+    const m = shadowOn(new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 8), mat));
+    m.position.copy(a).addScaledVector(dir, 0.5);
+    m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+    return m;
+  }
+  const V = (x, y, z) => new THREE.Vector3(x, y, z);
+  const bb = V(0, 0.42, 0.05);        // 中轴
+  const seatTop = V(0, 0.95, 0.32);   // 座管顶
+  const headTop = V(0, 0.95, -0.5);   // 头管顶
+  const headBot = V(0, 0.5, -0.58);   // 头管底
+  bike.add(
+    tube(bb, seatTop, 0.035, frameMat),
+    tube(bb, headBot, 0.035, frameMat),
+    tube(seatTop, headTop, 0.032, frameMat),
+    tube(headTop, headBot, 0.035, frameMat),
+    tube(V(0, 0.34, 0.62), bb, 0.025, frameMat),
+    tube(V(0, 0.34, 0.62), seatTop, 0.025, frameMat),
+    tube(headBot, V(0, 0.34, -0.62), 0.025, frameMat),
+  );
+  // 座垫 + 车把
+  const seat = shadowOn(new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.06, 0.3), blackMat));
+  seat.position.set(0, 1.0, 0.32);
+  bike.add(seat);
+  const bar = shadowOn(new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.56, 8), rimMat));
+  bar.rotation.z = Math.PI / 2;
+  bar.position.set(0, 1.02, -0.52);
+  bike.add(bar);
+  for (const s of [-1, 1]) {
+    const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.12, 8), blackMat);
+    grip.rotation.z = Math.PI / 2;
+    grip.position.set(s * 0.26, 1.02, -0.52);
+    bike.add(grip);
+  }
+
+  // 曲柄 + 脚踏（绕 x 轴旋转）
+  const crank = new THREE.Group();
+  crank.position.copy(bb);
+  const pedalL = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.03, 0.2), blackMat);
+  const pedalR = pedalL.clone();
+  const armL = tube(V(0, 0, 0), V(-0.1, -0.17, 0), 0.02, rimMat);
+  const armR = tube(V(0, 0, 0), V(0.1, 0.17, 0), 0.02, rimMat);
+  pedalL.position.set(-0.13, -0.17, 0);
+  pedalR.position.set(0.13, 0.17, 0);
+  crank.add(armL, armR, pedalL, pedalR);
+  bike.add(crank);
+
+  // ---- 鹈鹕 ----
+  const bird = new THREE.Group();
+  bike.add(bird);
+  // 圆身（骑坐姿态，略前倾）
+  const body = shadowOn(new THREE.Mesh(new THREE.SphereGeometry(0.34, 18, 14), whiteMat));
+  body.scale.set(0.85, 0.95, 1.15);
+  body.position.set(0, 1.28, 0.22);
+  body.rotation.x = 0.35;
+  bird.add(body);
+  // 尾羽
+  const tail = shadowOn(new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.34, 6), whiteMat));
+  tail.position.set(0, 1.38, 0.62);
+  tail.rotation.x = -1.9;
+  bird.add(tail);
+  // 弯颈 + 大头（head 组便于 idle 转头）
+  const head = new THREE.Group();
+  head.position.set(0, 1.62, -0.05);
+  bird.add(head);
+  const neck = shadowOn(new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.12, 0.34, 10), whiteMat));
+  neck.position.set(0, -0.1, 0.06);
+  neck.rotation.x = 0.3;
+  head.add(neck);
+  const skull = shadowOn(new THREE.Mesh(new THREE.SphereGeometry(0.2, 16, 12), whiteMat));
+  skull.position.set(0, 0.12, 0);
+  head.add(skull);
+  // 长橙喙 + 下垂嘴囊
+  const beak = shadowOn(new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.05, 0.72, 8), orangeMat));
+  beak.rotation.x = Math.PI / 2 - 0.1;
+  beak.position.set(0, 0.1, -0.46);
+  head.add(beak);
+  const pouch = shadowOn(new THREE.Mesh(new THREE.SphereGeometry(0.13, 12, 10), pouchMat));
+  pouch.scale.set(0.75, 0.85, 2.1);
+  pouch.position.set(0, 0.0, -0.34);
+  head.add(pouch);
+  // 眼睛 + 高光
+  for (const s of [-1, 1]) {
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.045, 10, 8), blackMat);
+    eye.position.set(s * 0.13, 0.18, -0.12);
+    head.add(eye);
+    const glint = new THREE.Mesh(new THREE.SphereGeometry(0.015, 6, 6),
+      new THREE.MeshBasicMaterial({ color: 0xffffff }));
+    glint.position.set(s * 0.145, 0.2, -0.15);
+    head.add(glint);
+  }
+  // 小翅膀扶把
+  const wings = [];
+  for (const s of [-1, 1]) {
+    const wing = shadowOn(new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), whiteMat));
+    wing.scale.set(0.42, 0.6, 2.0);
+    wing.position.set(s * 0.25, 1.16, -0.28);
+    wing.rotation.x = 0.85;
+    wing.rotation.z = s * -0.18;
+    bird.add(wing);
+    wings.push(wing);
+  }
+  // 橙脚 + 腿（每帧髋↔脚踏定位）
+  const hipL = V(-0.12, 1.05, 0.2), hipR = V(0.12, 1.05, 0.2);
+  const legL = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.035, 1, 6), orangeMat);
+  const legR = legL.clone();
+  const footL = shadowOn(new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.04, 0.22), orangeMat));
+  const footR = footL.clone();
+  bird.add(legL, legR, footL, footR);
+  function placeLeg(leg, foot, hip, pedal) {
+    const pw = new THREE.Vector3();
+    pedal.getWorldPosition(pw);
+    bike.worldToLocal(pw);
+    foot.position.copy(pw).add(V(0, 0.04, 0));
+    const dir = new THREE.Vector3().subVectors(pw, hip);
+    leg.position.copy(hip).addScaledVector(dir, 0.5);
+    leg.scale.y = dir.length();
+    leg.quaternion.setFromUnitVectors(V(0, 1, 0), dir.normalize());
+  }
+
+  // 羽毛粒子（crash 用）
+  const feathers = [];
+  const featherGeo = new THREE.PlaneGeometry(0.12, 0.06);
+  const featherMat = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, transparent: true });
+  for (let i = 0; i < 14; i++) {
+    const f = new THREE.Mesh(featherGeo, featherMat.clone());
+    f.visible = false;
+    f.userData = { v: new THREE.Vector3(), spin: Math.random() * 4 };
+    group.add(f);
+    feathers.push(f);
+  }
+
+  let spin = 0, headYaw = 0, bob = 0;
+  function update(dt, spd, steerDir, idle) {
+    spin += spd * dt * 2.2;
+    wheelF.rotation.x = -spin;
+    wheelR.rotation.x = -spin;
+    crank.rotation.x = -spin * 0.55;
+    bob += dt * spd * 1.1;
+    body.position.y = 1.28 + Math.sin(bob) * 0.015;
+    // 转向倾斜
+    const targetRoll = -steerDir * CONFIG.lean;
+    group.rotation.z += (targetRoll - group.rotation.z) * Math.min(1, dt * 8);
+    // idle 转头看海（海在 -x 侧）
+    const targetYaw = idle ? 0.9 : 0;
+    headYaw += (targetYaw - headYaw) * Math.min(1, dt * 2.5);
+    head.rotation.y = headYaw;
+    // 腿跟随脚踏
+    group.updateMatrixWorld(true);
+    placeLeg(legL, footL, hipL, pedalL);
+    placeLeg(legR, footR, hipR, pedalR);
+  }
+  function crashPose(t) {
+    // t: 撞车后经过秒数
+    const k = Math.min(t / 0.6, 1);
+    group.rotation.z = k * 1.35;
+    group.rotation.x = k * 0.3;
+    if (t < 0.05 && !feathers[0].visible) {
+      for (const f of feathers) {
+        f.visible = true;
+        f.position.set(0, 1.3, 0);
+        f.userData.v.set((Math.random() - 0.5) * 5, 2 + Math.random() * 3, (Math.random() - 0.5) * 5);
+        f.material.opacity = 1;
+      }
+    }
+    for (const f of feathers) {
+      if (!f.visible) return;
+      f.userData.v.y -= 6 * 0.016;
+      f.position.addScaledVector(f.userData.v, 0.016);
+      f.rotation.x += f.userData.spin * 0.016;
+      f.rotation.z += f.userData.spin * 0.013;
+      f.material.opacity = Math.max(0, 1 - t / 1.6);
+      if (t > 1.6) f.visible = false;
+    }
+  }
+  function resetPose() {
+    group.rotation.set(0, 0, 0);
+    for (const f of feathers) f.visible = false;
+  }
+  return { group, update, crashPose, resetPose, head, wheels: [wheelF, wheelR], pedals: crank,
+    spin: () => spin, headYaw: () => headYaw };
+}
+const pelican = buildPelican();
+pelican.group.position.set(px, py, 0);
+scene.add(pelican.group);
+window.__PELICAN__.wheelSpin = pelican.spin;
+window.__PELICAN__.headYaw = pelican.headYaw;
+window.__PELICAN__.setCam = (x, y, z, lx, ly, lz) => {
+  camera.position.set(x, y, z);
+  camera.lookAt(lx, ly, lz);
+  window.__camLock = true;
+};
+window.__PELICAN__.unlockCam = () => { window.__camLock = false; };
+
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
@@ -389,6 +623,8 @@ addEventListener('resize', () => {
 // ============ 主循环 ============
 function update(dt) {
   env.update(dt, speed); // Task 4 接入完整物理
+  pelican.update(dt, speed, 0, false);
+  pelican.group.position.set(px, py, 0);
 }
 function render() {
   renderer.render(scene, camera);

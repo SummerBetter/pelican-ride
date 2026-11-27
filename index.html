@@ -669,7 +669,7 @@ function buildPelican() {
     feathers.push(f);
   }
 
-  let spin = 0, headYaw = 0, bob = 0, blinkTimer = 2.5, blinkPhase = 0;
+  let spin = 0, headYaw = 0, bob = 0, blinkTimer = 2.5, blinkPhase = 0, pitch = 0;
   function update(dt, spd, steerDir, idle) {
     spin += spd * dt * 2.2;
     wheelF.rotation.x = -spin;
@@ -681,6 +681,13 @@ function buildPelican() {
     // 转向倾斜
     const targetRoll = -steerDir * CONFIG.lean;
     group.rotation.z += (targetRoll - group.rotation.z) * Math.min(1, dt * 8);
+    // 俯仰：加速前倾 / 刹车后仰 / 空中随 vy 微调
+    let targetPitch = 0;
+    if (input.accel) targetPitch = -0.12;
+    else if (input.brake) targetPitch = 0.10;
+    if (py > 0 || vy !== 0) targetPitch += -vy * 0.012;
+    pitch += (targetPitch - pitch) * Math.min(1, dt * 6);
+    group.rotation.x = pitch;
     // idle 转头看海（海在 -x 侧）
     const targetYaw = idle ? 0.9 : 0;
     headYaw += (targetYaw - headYaw) * Math.min(1, dt * 2.5);
@@ -729,7 +736,7 @@ function buildPelican() {
     for (const f of feathers) f.visible = false;
   }
   return { group, update, crashPose, resetPose, head, wheels: [wheelF, wheelR], pedals: crank, eyes,
-    spin: () => spin, headYaw: () => headYaw, pitch: () => 0 };
+    spin: () => spin, headYaw: () => headYaw, pitch: () => pitch };
 }
 const pelican = buildPelican();
 pelican.group.position.set(px, py, 0);
@@ -738,6 +745,7 @@ window.__PELICAN__.wheelSpin = pelican.spin;
 window.__PELICAN__.headYaw = pelican.headYaw;
 window.__PELICAN__.scene = scene;
 window.__PELICAN__.pelicanGroup = pelican.group;
+Object.defineProperty(window.__PELICAN__, 'groupRoll', { get: () => pelican.group.rotation.z });
 
 // ============ PORTRAIT：右上角正面骑车照 ============
 const portraitCanvas = document.getElementById('portrait-canvas');
@@ -774,8 +782,16 @@ function renderPortrait() {
   if (pHead) { pHead.rotation.y = pelican.headYaw(); pHead.rotation.z = pelican.head.rotation.z; }
   if (pEyeL) pEyeL.scale.y = pelican.eyes[0].scale.y;
   if (pEyeR) pEyeR.scale.y = pelican.eyes[1].scale.y;
+  // 与主世界联动：转向倾斜 / 俯仰 / 跳跃位移
+  portraitModel.rotation.z = pelican.group.rotation.z;
+  portraitModel.rotation.x = pelican.pitch();
+  portraitModel.position.y = pelican.group.position.y * 0.35;
   portraitRenderer.render(portraitScene, portraitCam);
 }
+window.__PELICAN__.pitch = pelican.pitch;
+Object.defineProperty(window.__PELICAN__, 'portraitRoll', { get: () => portraitModel.rotation.z });
+Object.defineProperty(window.__PELICAN__, 'portraitPitch', { get: () => portraitModel.rotation.x });
+Object.defineProperty(window.__PELICAN__, 'portraitY', { get: () => portraitModel.position.y });
 window.__PELICAN__.setCam = (x, y, z, lx, ly, lz) => {
   camera.position.set(x, y, z);
   camera.lookAt(lx, ly, lz);
@@ -952,6 +968,7 @@ window.__PELICAN__.spawnCar = spawnCar;
 window.__PELICAN__.reset = reset;
 window.__PELICAN__.autoSpawn = true;
 window.__PELICAN__.step = (dt) => update(dt); // 测试用确定性物理步进
+window.__PELICAN__.render = render; // 测试用手动渲染（含头像同步）
 window.__PELICAN__.pauseLoop = false;
 Object.defineProperty(window.__PELICAN__, 'carCount', { get: () => cars.length });
 

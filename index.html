@@ -20,6 +20,8 @@
   #fatal h1 { font-size: 26px; font-weight: 600; }
   #fatal p { font-size: 15px; opacity: .75; }
   #crash-panel { background: rgba(10, 22, 36, .78); backdrop-filter: blur(4px); }
+  #ready-overlay { background: linear-gradient(rgba(8,20,34,.15), rgba(8,20,34,.45)); }
+  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: .45; } }
   #hud {
     position: fixed; top: 14px; left: 16px; z-index: 10;
     color: #fff; font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
@@ -37,6 +39,12 @@
   <div id="hud-line" style="font-size:15px;margin-top:4px;opacity:.92">🐟 × 0 · 0 m · 得分 0</div>
 </div>
 <div id="fatal" class="overlay"><h1>😵 加载失败</h1><p id="fatal-msg"></p></div>
+<div id="ready-overlay" class="overlay">
+  <h1 style="font-size:52px;font-weight:900;letter-spacing:4px;text-shadow:0 4px 18px rgba(0,0,0,.4)">🚲 鹈鹕骑行</h1>
+  <p style="font-size:16px;opacity:.85">海边公路 · 躲车 · 捡鱼 · 看风景</p>
+  <p id="ready-cta" style="font-size:20px;font-weight:700;margin-top:10px;animation:pulse 1.6s ease-in-out infinite">按任意键出发</p>
+  <p style="font-size:13px;opacity:.6;margin-top:6px">↑/W 加速 · ↓/S 减速 · ←→/AD 转向 · 空格 跳跃</p>
+</div>
 <div id="crash-panel" class="overlay">
   <h1 style="font-size:34px">🪶 摔倒了！</h1>
   <div id="crash-stats" style="font-size:17px;line-height:2"></div>
@@ -62,7 +70,7 @@ const CONFIG = {
 };
 
 // ============ 状态 ============
-let state = 'playing'; // Task 7 改为 'intro'
+let state = 'intro';
 const input = { accel: false, brake: false, left: false, right: false, jump: false };
 let speed = CONFIG.cruise, px = 1.8, py = 0, vy = 0;
 let distance = 0, fish = 0, score = 0;
@@ -898,6 +906,52 @@ function updateHUD() {
 window.__PELICAN__.spawnFish = spawnFish;
 Object.defineProperty(window.__PELICAN__, 'fishCount', { get: () => fishes.length });
 
+// ============ INTRO：入场运镜 ============
+const introPath = new THREE.CatmullRomCurve3([
+  new THREE.Vector3(-70, 45, -120),
+  new THREE.Vector3(-40, 18, -60),
+  new THREE.Vector3(-15, 6, -15),
+  new THREE.Vector3(0, CONFIG.camPos.y, CONFIG.camPos.z),
+]);
+const INTRO_DUR = 7;
+let introT = 0;
+const introLookA = new THREE.Vector3(0, 0, -40);
+const introLookB = new THREE.Vector3(0, 1.5, 0);
+const introLook = new THREE.Vector3();
+const easeInOut = (t) => t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+const readyOverlay = document.getElementById('ready-overlay');
+function updateIntro(dt) {
+  introT += dt;
+  const t = easeInOut(Math.min(introT / INTRO_DUR, 1));
+  introPath.getPoint(t, camera.position);
+  introLook.lerpVectors(introLookA, introLookB, t);
+  camera.lookAt(introLook);
+  if (introT >= INTRO_DUR) enterReady();
+}
+function enterReady() {
+  state = 'ready';
+  introPath.getPoint(1, camera.position);
+  camera.lookAt(introLookB);
+  readyOverlay.classList.add('show');
+}
+function startGame() {
+  readyOverlay.classList.remove('show');
+  state = 'playing';
+  lastInputTime = performance.now() / 1000;
+  lookCur.set(px * CONFIG.camLook.x, CONFIG.camLook.y, CONFIG.camLook.z);
+}
+window.__PELICAN__.skipIntro = enterReady;
+window.__PELICAN__.start = startGame;
+window.__PELICAN__.cameraPos = () => [camera.position.x, camera.position.y, camera.position.z];
+addEventListener('keydown', (e) => {
+  if (state === 'intro') { enterReady(); return; }
+  if (state === 'ready') { startGame(); return; }
+});
+addEventListener('pointerdown', () => {
+  if (state === 'intro') enterReady();
+  else if (state === 'ready') startGame();
+});
+
 // ============ PHYSICS ============
 const camTarget = new THREE.Vector3();
 const lookTarget = new THREE.Vector3();
@@ -929,7 +983,11 @@ function update(dt) {
     pelican.crashPose(crashTime);
     updateTraffic(dt);
     updateFish(dt);
-  } else {
+  } else if (state === 'intro') {
+    updateIntro(dt);
+    pelican.update(dt, speed, 0, false);
+    updateFish(dt);
+  } else { // ready
     pelican.update(dt, speed, 0, false);
     updateFish(dt);
   }
@@ -937,7 +995,7 @@ function update(dt) {
   pelican.group.position.set(px, py, 0);
   env.update(dt, speed);
   // 追尾相机
-  if (!window.__camLock) {
+  if (!window.__camLock && state !== 'intro' && state !== 'ready') {
     camTarget.set(px * CONFIG.camPos.x, CONFIG.camPos.y + py * 0.5, CONFIG.camPos.z);
     camera.position.lerp(camTarget, Math.min(1, CONFIG.camLerp * dt));
     lookTarget.set(px * CONFIG.camLook.x, CONFIG.camLook.y + py * 0.5, CONFIG.camLook.z);

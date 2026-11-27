@@ -93,13 +93,19 @@ const KEYMAP = {
   ArrowRight: 'right', KeyD: 'right',
   Space: 'jump',
 };
+let jumpQueued = false; // 边沿锁存：keyup 不清除，帧消费后复位
 addEventListener('keydown', (e) => {
   const k = KEYMAP[e.code];
-  if (k) { e.preventDefault(); input[k] = true; lastInputTime = performance.now() / 1000; }
+  if (k) {
+    e.preventDefault();
+    if (k === 'jump') { if (!e.repeat) jumpQueued = true; }
+    else input[k] = true;
+    lastInputTime = performance.now() / 1000;
+  }
 });
 addEventListener('keyup', (e) => {
   const k = KEYMAP[e.code];
-  if (k) { e.preventDefault(); input[k] = false; }
+  if (k && k !== 'jump') { e.preventDefault(); input[k] = false; }
 });
 
 // ============ 渲染器 ============
@@ -621,10 +627,45 @@ addEventListener('resize', () => {
 });
 
 // ============ 主循环 ============
+// ============ PHYSICS ============
+const camTarget = new THREE.Vector3();
+const lookTarget = new THREE.Vector3();
+const lookCur = new THREE.Vector3(0, CONFIG.camLook.y, CONFIG.camLook.z);
 function update(dt) {
-  env.update(dt, speed); // Task 4 接入完整物理
-  pelican.update(dt, speed, 0, false);
+  if (state === 'playing') {
+    // 速度
+    if (input.accel) speed = Math.min(speed + CONFIG.accel * dt, CONFIG.maxSpeed);
+    else if (input.brake) speed = Math.max(speed - CONFIG.brake * dt, CONFIG.minSpeed);
+    else speed += Math.sign(CONFIG.cruise - speed) * Math.min(Math.abs(CONFIG.cruise - speed), CONFIG.relax * dt);
+    // 转向
+    const steerDir = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+    px = Math.max(-CONFIG.playerClamp, Math.min(CONFIG.playerClamp, px + steerDir * CONFIG.steerSpeed * dt));
+    // 跳跃（仅地面可跳，边沿触发）
+    if ((jumpQueued || input.jump) && py === 0) { vy = CONFIG.jumpV; }
+    jumpQueued = false; input.jump = false;
+    if (py > 0 || vy > 0) {
+      vy += CONFIG.gravity * dt;
+      py += vy * dt;
+      if (py <= 0) { py = 0; vy = 0; }
+    }
+    distance += speed * dt;
+    score = Math.floor(distance) + fish * 50;
+    pelican.update(dt, speed, steerDir, false);
+  } else {
+    pelican.update(dt, speed, 0, false);
+  }
   pelican.group.position.set(px, py, 0);
+  env.update(dt, speed);
+  // 追尾相机
+  if (!window.__camLock) {
+    camTarget.set(px * CONFIG.camPos.x, CONFIG.camPos.y + py * 0.5, CONFIG.camPos.z);
+    camera.position.lerp(camTarget, Math.min(1, CONFIG.camLerp * dt));
+    lookTarget.set(px * CONFIG.camLook.x, CONFIG.camLook.y + py * 0.5, CONFIG.camLook.z);
+    lookCur.lerp(lookTarget, Math.min(1, CONFIG.camLerp * dt));
+    camera.lookAt(lookCur);
+    const fov = CONFIG.fovBase + ((speed - CONFIG.cruise) / (CONFIG.maxSpeed - CONFIG.cruise)) * CONFIG.fovSpeed;
+    if (Math.abs(camera.fov - fov) > 0.05) { camera.fov = fov; camera.updateProjectionMatrix(); }
+  }
 }
 function render() {
   renderer.render(scene, camera);

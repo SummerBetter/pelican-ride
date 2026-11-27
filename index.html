@@ -32,7 +32,10 @@
 </head>
 <body>
 <canvas id="game"></canvas>
-<div id="hud"></div>
+<div id="hud">
+  <div id="hud-speed" style="font-size:30px;font-weight:800">0 <span style="font-size:14px;font-weight:500">km/h</span></div>
+  <div id="hud-line" style="font-size:15px;margin-top:4px;opacity:.92">🐟 × 0 · 0 m · 得分 0</div>
+</div>
 <div id="fatal" class="overlay"><h1>😵 加载失败</h1><p id="fatal-msg"></p></div>
 <div id="crash-panel" class="overlay">
   <h1 style="font-size:34px">🪶 摔倒了！</h1>
@@ -787,6 +790,114 @@ window.__PELICAN__.step = (dt) => update(dt); // 测试用确定性物理步进
 window.__PELICAN__.pauseLoop = false;
 Object.defineProperty(window.__PELICAN__, 'carCount', { get: () => cars.length });
 
+// ============ FISH：小鱼收集 + HUD ============
+const fishes = [];
+let fishTimer = 2;
+const fishBodyMat = new THREE.MeshStandardMaterial({ color: 0xf5a623, roughness: 0.5 });
+const fishTailMat = new THREE.MeshStandardMaterial({ color: 0x2980b9, roughness: 0.5, side: THREE.DoubleSide });
+function makeFish() {
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.5, 8), fishBodyMat);
+  body.rotation.x = Math.PI / 2;
+  body.castShadow = true;
+  const tail = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.24, 4), fishTailMat);
+  tail.rotation.x = -Math.PI / 2;
+  tail.position.z = 0.32;
+  tail.scale.set(1, 1, 0.4);
+  const eye = new THREE.Mesh(new THREE.SphereGeometry(0.03, 6, 6), new THREE.MeshBasicMaterial({ color: 0x1a1a1a }));
+  eye.position.set(0.08, 0.05, -0.18);
+  g.add(body, tail, eye);
+  g.visible = false;
+  scene.add(g);
+  return g;
+}
+const fishPool = [];
+function spawnFish(x, z) {
+  let f = fishPool.find(f => !f.userData.active);
+  if (!f) { f = makeFish(); f.userData = { active: false, phase: 0 }; fishPool.push(f); }
+  f.userData.active = true;
+  f.userData.phase = Math.random() * 6;
+  f.position.set(x, 0.8, z);
+  f.visible = true;
+  fishes.push(f);
+  return f;
+}
+function clearFish() {
+  for (const f of fishes) { f.userData.active = false; f.visible = false; }
+  fishes.length = 0;
+}
+window.__clearFish = clearFish;
+// 金色拾取粒子
+const sparkles = [];
+const sparkGeo = new THREE.PlaneGeometry(0.1, 0.1);
+for (let i = 0; i < 20; i++) {
+  const s = new THREE.Mesh(sparkGeo, new THREE.MeshBasicMaterial({ color: 0xffd700, side: THREE.DoubleSide, transparent: true }));
+  s.visible = false;
+  s.userData = { v: new THREE.Vector3(), life: 0 };
+  scene.add(s);
+  sparkles.push(s);
+}
+function burst(x, y, z) {
+  let n = 0;
+  for (const s of sparkles) {
+    if (s.visible) continue;
+    s.visible = true;
+    s.position.set(x, y, z);
+    s.userData.v.set((Math.random() - 0.5) * 4, 1 + Math.random() * 3, (Math.random() - 0.5) * 4);
+    s.userData.life = 0.6;
+    s.material.opacity = 1;
+    if (++n >= 8) break;
+  }
+}
+function updateFish(dt) {
+  fishTimer -= dt;
+  if (fishTimer <= 0 && state === 'playing' && window.__PELICAN__.autoSpawn) {
+    fishTimer = 2 + Math.random() * 2;
+    const lanes = [...CONFIG.lanes.same, ...CONFIG.lanes.oncoming];
+    const x = lanes[Math.floor(Math.random() * lanes.length)];
+    const n = 3 + Math.floor(Math.random() * 3);
+    for (let i = 0; i < n; i++) spawnFish(x, -140 - i * 2.5);
+  }
+  for (let i = fishes.length - 1; i >= 0; i--) {
+    const f = fishes[i];
+    f.position.z += speed * dt;
+    f.position.y = 0.8 + Math.sin(performance.now() / 300 + f.userData.phase) * 0.12;
+    f.rotation.y += dt * 2;
+    if (f.position.z > CONFIG.despawnZ) {
+      f.userData.active = false; f.visible = false;
+      fishes.splice(i, 1);
+      continue;
+    }
+    if (state === 'playing' &&
+        Math.abs(f.position.x - px) < 1.3 && Math.abs(f.position.z) < 1.3 &&
+        Math.abs(f.position.y - py) < 1.6) {
+      fish++;
+      score = Math.floor(distance) + fish * 50;
+      burst(f.position.x, f.position.y, f.position.z);
+      sfx.pickup();
+      f.userData.active = false; f.visible = false;
+      fishes.splice(i, 1);
+    }
+  }
+  for (const s of sparkles) {
+    if (!s.visible) continue;
+    s.userData.life -= dt;
+    s.userData.v.y -= 6 * dt;
+    s.position.addScaledVector(s.userData.v, dt);
+    s.rotation.z += dt * 6;
+    s.material.opacity = Math.max(0, s.userData.life / 0.6);
+    if (s.userData.life <= 0) s.visible = false;
+  }
+}
+const hudSpeed = document.getElementById('hud-speed');
+const hudLine = document.getElementById('hud-line');
+function updateHUD() {
+  hudSpeed.innerHTML = `${Math.round(speed * 3.6)} <span style="font-size:14px;font-weight:500">km/h</span>`;
+  hudLine.textContent = `🐟 × ${fish} · ${Math.floor(distance)} m · 得分 ${score}`;
+}
+window.__PELICAN__.spawnFish = spawnFish;
+Object.defineProperty(window.__PELICAN__, 'fishCount', { get: () => fishes.length });
+
 // ============ PHYSICS ============
 const camTarget = new THREE.Vector3();
 const lookTarget = new THREE.Vector3();
@@ -811,14 +922,18 @@ function update(dt) {
     distance += speed * dt;
     score = Math.floor(distance) + fish * 50;
     updateTraffic(dt);
+    updateFish(dt);
     pelican.update(dt, speed, steerDir, false);
   } else if (state === 'crashed') {
     crashTime += dt;
     pelican.crashPose(crashTime);
     updateTraffic(dt);
+    updateFish(dt);
   } else {
     pelican.update(dt, speed, 0, false);
+    updateFish(dt);
   }
+  updateHUD();
   pelican.group.position.set(px, py, 0);
   env.update(dt, speed);
   // 追尾相机

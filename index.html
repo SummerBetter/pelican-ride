@@ -775,8 +775,14 @@ const pCrank = portraitModel.getObjectByName('crank');
 const pEyeL = portraitModel.getObjectByName('eyeL');
 const pEyeR = portraitModel.getObjectByName('eyeR');
 // 头像克隆件里的羽毛（PlaneGeometry 网格），供撞车迸溅
+// clone() 会把 userData JSON 序列化，Vector3 退化为普通对象 → 重建回 Vector3
 const pFeathers = [];
-portraitModel.traverse(o => { if (o.isMesh && o.geometry?.type === 'PlaneGeometry') pFeathers.push(o); });
+portraitModel.traverse(o => {
+  if (o.isMesh && o.geometry?.type === 'PlaneGeometry') {
+    o.userData.v = new THREE.Vector3();
+    pFeathers.push(o);
+  }
+});
 const portraitCam = new THREE.PerspectiveCamera(34, 1, 0.1, 50);
 portraitCam.position.set(0, 1.5, -3.4);
 portraitCam.lookAt(0, 1.25, 0);

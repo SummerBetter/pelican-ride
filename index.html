@@ -38,7 +38,7 @@
     font-size: 18px; cursor: pointer; backdrop-filter: blur(3px);
   }
   #portrait {
-    position: fixed; top: 66px; right: 16px; z-index: 15; width: 118px; height: 118px;
+    position: fixed; top: 92px; left: 16px; right: auto; z-index: 15; width: 132px; height: 132px;
     border-radius: 20px; overflow: hidden; border: 3px solid rgba(255,255,255,.85);
     box-shadow: 0 4px 16px rgba(0,0,0,.3); background: #bfe3f5;
   }
@@ -48,7 +48,7 @@
     font-size: 11px; color: #fff; background: rgba(20,40,60,.45); padding: 2px 0;
     font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
   }
-  @media (max-width: 480px) { #portrait { width: 88px; height: 88px; top: 60px; } }
+  @media (max-width: 480px) { #portrait { width: 96px; height: 96px; top: 88px; } }
   @media (pointer: coarse) { #touch-controls { display: flex; } }
   #hud {
     position: fixed; top: 14px; left: 16px; z-index: 10;
@@ -133,7 +133,7 @@ window.__PELICAN__ = {
   start() { state = 'playing'; },
   reset() {
     speed = CONFIG.cruise; px = 1.8; py = 0; vy = 0;
-    distance = 0; fish = 0; score = 0;
+    distance = 0; fish = 0; score = 0; crashTime = 0;
     for (const k in input) input[k] = false;
     state = 'playing';
   },
@@ -250,7 +250,7 @@ function buildEnvironment(scene) {
   const oceanGeo = new THREE.PlaneGeometry(400, 500, 48, 48);
   oceanGeo.rotateX(-Math.PI / 2);
   const ocean = new THREE.Mesh(oceanGeo, new THREE.MeshPhongMaterial({
-    color: 0x1a6b9a, specular: 0xbfe8ff, shininess: 90, flatShading: true,
+    color: 0x1a6b9a, specular: 0xbfe8ff, shininess: 90, flatShading: false,
   }));
   ocean.position.set(-214, -0.35, -100);
   scene.add(ocean);
@@ -322,7 +322,7 @@ function buildEnvironment(scene) {
     const lean = 0.12 + variant * 0.08;
     let px0 = 0, py0 = 0;
     for (let i = 0; i < 5; i++) {
-      const seg = new THREE.Mesh(new THREE.CylinderGeometry(0.16 - i * 0.015, 0.2 - i * 0.015, h / 5 + 0.1, 7), trunkMat);
+      const seg = new THREE.Mesh(new THREE.CylinderGeometry(0.16 - i * 0.015, 0.2 - i * 0.015, h / 5 + 0.1, 14), trunkMat);
       const nx = px0 + lean * (i + 1) * 0.35, ny = py0 + h / 5;
       seg.position.set((px0 + nx) / 2, (py0 + ny) / 2, 0);
       seg.rotation.z = -Math.atan2(nx - px0, ny - py0);
@@ -331,11 +331,11 @@ function buildEnvironment(scene) {
       px0 = nx; py0 = ny;
     }
     for (let i = 0; i < 7; i++) {
-      const leaf = new THREE.Mesh(new THREE.ConeGeometry(0.42, 3.2, 4), leafMat);
+      const leaf = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12), leafMat);
       const a = (i / 7) * Math.PI * 2;
       leaf.position.set(px0 + Math.cos(a) * 1.3, py0 + 0.25, Math.sin(a) * 1.3);
       leaf.rotation.set(Math.sin(a) * 1.25, 0, -Math.cos(a) * 1.25);
-      leaf.scale.set(1, 1, 0.28);
+      leaf.scale.set(0.42, 1.6, 0.12);
       leaf.castShadow = true;
       g.add(leaf);
     }
@@ -350,12 +350,13 @@ function buildEnvironment(scene) {
     palms++;
   }
 
-  // 礁石（沙滩侧）
-  const rockMat = new THREE.MeshStandardMaterial({ color: 0x8d8d85, roughness: 1, flatShading: true });
+  // 礁石（沙滩侧，圆润卵石）
+  const rockMat = new THREE.MeshStandardMaterial({ color: 0x8d8d85, roughness: 1, flatShading: false });
   for (let z = -240; z < 20; z += 31) {
-    const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.6 + Math.random() * 0.9, 0), rockMat);
+    const rock = new THREE.Mesh(new THREE.SphereGeometry(0.6 + Math.random() * 0.9, 20, 16), rockMat);
+    rock.scale.set(1, 0.62 + Math.random() * 0.2, 0.85 + Math.random() * 0.3);
     rock.position.set(-11 - Math.random() * 2, 0.2, z + Math.random() * 10);
-    rock.rotation.set(Math.random(), Math.random(), Math.random());
+    rock.rotation.y = Math.random() * Math.PI;
     rock.castShadow = true;
     addScroll(rock, 260);
   }
@@ -369,11 +370,12 @@ function buildEnvironment(scene) {
     addScroll(post, 260);
   }
 
-  // 远山 + 灯塔（静态远景）
-  const hillMat = new THREE.MeshStandardMaterial({ color: 0x5e7d8a, roughness: 1, flatShading: true });
+  // 远山 + 灯塔（静态远景，圆润山丘）
+  const hillMat = new THREE.MeshStandardMaterial({ color: 0x5e7d8a, roughness: 1, flatShading: false });
   for (const [x, z, r, h] of [[60, -230, 45, 26], [110, -250, 60, 34], [-40, -260, 50, 20], [160, -220, 40, 22]]) {
-    const hill = new THREE.Mesh(new THREE.ConeGeometry(r, h, 7), hillMat);
-    hill.position.set(x, h / 2 - 2, z);
+    const hill = new THREE.Mesh(new THREE.SphereGeometry(1, 28, 20), hillMat);
+    hill.scale.set(r, h, r);
+    hill.position.set(x, -2, z);
     scene.add(hill);
   }
   const lighthouse = new THREE.Group();
@@ -459,19 +461,19 @@ function buildPelican() {
 
   const shadowOn = (m) => { m.castShadow = true; return m; };
 
-  // 车轮（torus 胎 + 辐条），轮轴沿 x
+  // 车轮（torus 胎 + 辐条），轮轴沿 x —— 高细分圆润
   function makeWheel() {
     const w = new THREE.Group();
-    const tire = shadowOn(new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.055, 10, 24), tireMat));
+    const tire = shadowOn(new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.06, 16, 40), tireMat));
     tire.rotation.y = Math.PI / 2;
     w.add(tire);
     for (let i = 0; i < 6; i++) {
-      const spoke = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.62, 5), rimMat);
+      const spoke = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.013, 0.62, 10), rimMat);
       spoke.rotation.x = (i / 6) * Math.PI;
       w.add(spoke);
     }
-    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.1, 8), rimMat);
-    hub.rotation.z = Math.PI / 2;
+    const hub = new THREE.Mesh(new THREE.SphereGeometry(0.05, 16, 12), rimMat);
+    hub.scale.set(1.6, 1, 1);
     w.add(hub);
     return w;
   }
@@ -481,13 +483,19 @@ function buildPelican() {
   wheelR.position.set(0, 0.34, 0.62);
   bike.add(wheelF, wheelR);
 
-  // 车架：圆柱连接关键点
+  // 车架：圆柱连接关键点（高细分圆润）
   function tube(a, b, r, mat) {
     const dir = new THREE.Vector3().subVectors(b, a);
     const len = dir.length();
-    const m = shadowOn(new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 8), mat));
+    const m = shadowOn(new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 16), mat));
     m.position.copy(a).addScaledVector(dir, 0.5);
     m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+    return m;
+  }
+  // 圆角体：缩放球体，替代硬边 Box
+  function blob(rx, ry, rz, mat, seg = 24) {
+    const m = shadowOn(new THREE.Mesh(new THREE.SphereGeometry(1, seg, Math.max(12, seg * 0.75)), mat));
+    m.scale.set(rx, ry, rz);
     return m;
   }
   const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -504,16 +512,16 @@ function buildPelican() {
     tube(V(0, 0.34, 0.62), seatTop, 0.025, frameMat),
     tube(headBot, V(0, 0.34, -0.62), 0.025, frameMat),
   );
-  // 座垫 + 车把
-  const seat = shadowOn(new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.06, 0.3), blackMat));
+  // 座垫 + 车把（圆润）
+  const seat = blob(0.13, 0.045, 0.18, blackMat);
   seat.position.set(0, 1.0, 0.32);
   bike.add(seat);
-  const bar = shadowOn(new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.56, 8), rimMat));
+  const bar = shadowOn(new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.56, 16), rimMat));
   bar.rotation.z = Math.PI / 2;
   bar.position.set(0, 1.02, -0.52);
   bike.add(bar);
   for (const s of [-1, 1]) {
-    const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.12, 8), blackMat);
+    const grip = new THREE.Mesh(new THREE.CapsuleGeometry(0.038, 0.08, 6, 12), blackMat);
     grip.rotation.z = Math.PI / 2;
     grip.position.set(s * 0.26, 1.02, -0.52);
     bike.add(grip);
@@ -523,7 +531,7 @@ function buildPelican() {
   const crank = new THREE.Group();
   crank.name = 'crank';
   crank.position.copy(bb);
-  const pedalL = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.03, 0.2), blackMat);
+  const pedalL = blob(0.08, 0.025, 0.11, blackMat, 16);
   const pedalR = pedalL.clone();
   const armL = tube(V(0, 0, 0), V(-0.1, -0.17, 0), 0.02, rimMat);
   const armR = tube(V(0, 0, 0), V(0.1, 0.17, 0), 0.02, rimMat);
@@ -539,21 +547,22 @@ function buildPelican() {
   const blushMat = new THREE.MeshStandardMaterial({ color: 0xffb0a0, roughness: 1, transparent: true, opacity: 0.8 });
   const darkMat = new THREE.MeshStandardMaterial({ color: 0x2a2a2a, roughness: 0.5 });
   const hiMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-  // 圆身 + 奶油肚皮
-  const body = shadowOn(new THREE.Mesh(new THREE.SphereGeometry(0.36, 28, 22), whiteMat));
-  body.scale.set(0.88, 0.98, 1.18);
+  // 圆身 + 奶油肚皮（高细分圆鼓）
+  const body = shadowOn(new THREE.Mesh(new THREE.SphereGeometry(0.38, 48, 32), whiteMat));
+  body.name = 'body';
+  body.scale.set(0.9, 1.0, 1.2);
   body.position.set(0, 1.28, 0.22);
   body.rotation.x = 0.35;
   bird.add(body);
-  const belly = new THREE.Mesh(new THREE.SphereGeometry(0.3, 24, 18), creamMat);
-  belly.scale.set(0.72, 0.82, 1.0);
+  const belly = new THREE.Mesh(new THREE.SphereGeometry(0.32, 40, 28), creamMat);
+  belly.scale.set(0.74, 0.84, 1.02);
   belly.position.set(0, 1.2, 0.06);
   belly.rotation.x = 0.35;
   bird.add(belly);
-  // 尾羽扇（3 片）
+  // 尾羽扇（3 片圆润叶片）
   for (let i = -1; i <= 1; i++) {
-    const tf = shadowOn(new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.36, 8), whiteMat));
-    tf.position.set(i * 0.09, 1.4, 0.6);
+    const tf = blob(0.07, 0.045, 0.2, whiteMat, 20);
+    tf.position.set(i * 0.09, 1.42, 0.62);
     tf.rotation.x = -1.9;
     tf.rotation.z = i * 0.3;
     bird.add(tf);
@@ -563,32 +572,33 @@ function buildPelican() {
   head.name = 'head';
   head.position.set(0, 1.62, -0.05);
   bird.add(head);
-  const neck = shadowOn(new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.14, 0.36, 16), whiteMat));
+  const neck = shadowOn(new THREE.Mesh(new THREE.CapsuleGeometry(0.115, 0.24, 8, 20), whiteMat));
   neck.position.set(0, -0.1, 0.06);
   neck.rotation.x = 0.3;
   head.add(neck);
-  const skull = shadowOn(new THREE.Mesh(new THREE.SphereGeometry(0.23, 28, 22), whiteMat));
+  const skull = shadowOn(new THREE.Mesh(new THREE.SphereGeometry(0.24, 48, 32), whiteMat));
   skull.position.set(0, 0.12, 0);
   head.add(skull);
-  // 头冠（3 根呆毛）
+  // 头冠（3 根圆润呆毛）
   for (let i = -1; i <= 1; i++) {
-    const tuft = new THREE.Mesh(new THREE.ConeGeometry(0.03, 0.16, 6), whiteMat);
-    tuft.position.set(i * 0.05, 0.36, 0.02 - Math.abs(i) * 0.02);
+    const tuft = blob(0.028, 0.09, 0.028, whiteMat, 14);
+    tuft.position.set(i * 0.05, 0.37, 0.02 - Math.abs(i) * 0.02);
     tuft.rotation.z = i * 0.4;
     tuft.rotation.x = -0.2;
     head.add(tuft);
   }
-  // 扁平上喙 + 喙尖钩 + 大嘴囊
-  const beak = shadowOn(new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.06, 0.74, 12), orangeMat));
-  beak.rotation.x = Math.PI / 2 - 0.08;
-  beak.scale.set(1.3, 1, 0.55);
+  // 圆润扁喙 + 圆喙尖 + 大嘴囊
+  const beak = shadowOn(new THREE.Mesh(new THREE.SphereGeometry(0.09, 28, 20), orangeMat));
+  beak.scale.set(1.35, 0.5, 3.4);
   beak.position.set(0, 0.12, -0.46);
+  beak.rotation.x = -0.06;
   head.add(beak);
-  const beakTip = new THREE.Mesh(new THREE.SphereGeometry(0.04, 10, 8), orangeMat);
-  beakTip.position.set(0, 0.09, -0.82);
+  const beakTip = new THREE.Mesh(new THREE.SphereGeometry(0.05, 18, 14), orangeMat);
+  beakTip.scale.set(1.1, 0.7, 1.3);
+  beakTip.position.set(0, 0.1, -0.78);
   head.add(beakTip);
-  const pouch = shadowOn(new THREE.Mesh(new THREE.SphereGeometry(0.16, 20, 16), pouchMat));
-  pouch.scale.set(0.85, 0.95, 2.0);
+  const pouch = shadowOn(new THREE.Mesh(new THREE.SphereGeometry(0.17, 32, 24), pouchMat));
+  pouch.scale.set(0.9, 1.0, 2.1);
   pouch.position.set(0, -0.03, -0.36);
   head.add(pouch);
   // 大卡通眼（白底+黑瞳+双高光）+ 腮红，可眨眼
@@ -597,43 +607,43 @@ function buildPelican() {
     const eyeG = new THREE.Group();
     eyeG.name = 'eye' + (s < 0 ? 'L' : 'R');
     eyeG.position.set(s * 0.14, 0.18, -0.14);
-    const white = new THREE.Mesh(new THREE.SphereGeometry(0.075, 16, 12), hiMat);
+    const white = new THREE.Mesh(new THREE.SphereGeometry(0.078, 28, 20), hiMat);
     white.scale.set(0.7, 1, 0.6);
-    const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.045, 14, 10), darkMat);
+    const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.047, 24, 18), darkMat);
     pupil.position.set(s * 0.015, 0, -0.045);
-    const glint = new THREE.Mesh(new THREE.SphereGeometry(0.018, 8, 6), hiMat);
+    const glint = new THREE.Mesh(new THREE.SphereGeometry(0.019, 14, 10), hiMat);
     glint.position.set(s * 0.03, 0.025, -0.075);
-    const glint2 = new THREE.Mesh(new THREE.SphereGeometry(0.009, 6, 6), hiMat);
+    const glint2 = new THREE.Mesh(new THREE.SphereGeometry(0.01, 10, 8), hiMat);
     glint2.position.set(s * -0.01, -0.02, -0.078);
     eyeG.add(white, pupil, glint, glint2);
     head.add(eyeG);
     eyes.push(eyeG);
-    const blush = new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 10), blushMat);
+    const blush = new THREE.Mesh(new THREE.SphereGeometry(0.052, 20, 16), blushMat);
     blush.scale.set(0.5, 0.7, 0.9);
     blush.position.set(s * 0.18, 0.03, -0.1);
     head.add(blush);
   }
-  // 翅膀扶把 + 深色翅尖
+  // 翅膀扶把 + 深色翅尖（圆润椭球）
   const wings = [];
   for (const s of [-1, 1]) {
-    const wing = shadowOn(new THREE.Mesh(new THREE.SphereGeometry(0.17, 16, 12), whiteMat));
+    const wing = shadowOn(new THREE.Mesh(new THREE.SphereGeometry(0.18, 32, 24), whiteMat));
     wing.scale.set(0.42, 0.6, 2.1);
     wing.position.set(s * 0.25, 1.16, -0.28);
     wing.rotation.x = 0.85;
     wing.rotation.z = s * -0.18;
     bird.add(wing);
     wings.push(wing);
-    const tip = new THREE.Mesh(new THREE.SphereGeometry(0.1, 12, 10), darkMat);
+    const tip = new THREE.Mesh(new THREE.SphereGeometry(0.105, 24, 18), darkMat);
     tip.scale.set(0.4, 0.5, 1.2);
     tip.position.set(s * 0.27, 1.04, -0.5);
     tip.rotation.x = 0.85;
     bird.add(tip);
   }
-  // 橙脚 + 腿（每帧髋↔脚踏定位）
+  // 橙脚 + 腿（每帧髋↔脚踏定位，圆润胶囊腿 + 圆脚）
   const hipL = V(-0.12, 1.05, 0.2), hipR = V(0.12, 1.05, 0.2);
-  const legL = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.035, 1, 6), orangeMat);
+  const legL = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.036, 1, 12), orangeMat);
   const legR = legL.clone();
-  const footL = shadowOn(new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.04, 0.22), orangeMat));
+  const footL = blob(0.06, 0.03, 0.13, orangeMat, 18);
   const footR = footL.clone();
   bird.add(legL, legR, footL, footR);
   function placeLeg(leg, foot, hip, pedal) {
@@ -659,7 +669,7 @@ function buildPelican() {
     feathers.push(f);
   }
 
-  let spin = 0, headYaw = 0, bob = 0, blinkTimer = 2.5, blinkPhase = 0;
+  let spin = 0, headYaw = 0, bob = 0, blinkTimer = 2.5, blinkPhase = 0, pitch = 0;
   function update(dt, spd, steerDir, idle) {
     spin += spd * dt * 2.2;
     wheelF.rotation.x = -spin;
@@ -671,6 +681,13 @@ function buildPelican() {
     // 转向倾斜
     const targetRoll = -steerDir * CONFIG.lean;
     group.rotation.z += (targetRoll - group.rotation.z) * Math.min(1, dt * 8);
+    // 俯仰：加速前倾 / 刹车后仰 / 空中随 vy 微调
+    let targetPitch = 0;
+    if (input.accel) targetPitch = -0.12;
+    else if (input.brake) targetPitch = 0.10;
+    if (py > 0 || vy !== 0) targetPitch += -vy * 0.012;
+    pitch += (targetPitch - pitch) * Math.min(1, dt * 6);
+    group.rotation.x = pitch;
     // idle 转头看海（海在 -x 侧）
     const targetYaw = idle ? 0.9 : 0;
     headYaw += (targetYaw - headYaw) * Math.min(1, dt * 2.5);
@@ -691,21 +708,23 @@ function buildPelican() {
     placeLeg(legL, footL, hipL, pedalL);
     placeLeg(legR, footR, hipR, pedalR);
   }
-  function crashPose(t) {
-    // t: 撞车后经过秒数
+  function crashPose(t, targetGroup = group, targetFeathers = feathers, baseY = 0) {
+    // t: 撞车后经过秒数；可作用于主 group 或头像克隆件
     const k = Math.min(t / 0.6, 1);
-    group.rotation.z = k * 1.35;
-    group.rotation.x = k * 0.3;
-    if (t < 0.05 && !feathers[0].visible) {
-      for (const f of feathers) {
+    targetGroup.rotation.z = k * 1.35;
+    targetGroup.rotation.x = k * 0.3;
+    // 摔倒飞出：短暂向上弹起再落回（叠加在 baseY 上，主世界由 update 覆写 y）
+    targetGroup.position.y = baseY + Math.sin(Math.min(t / 0.5, 1) * Math.PI) * 0.5;
+    if (t < 0.05 && !targetFeathers[0].visible) {
+      for (const f of targetFeathers) {
         f.visible = true;
         f.position.set(0, 1.3, 0);
         f.userData.v.set((Math.random() - 0.5) * 5, 2 + Math.random() * 3, (Math.random() - 0.5) * 5);
         f.material.opacity = 1;
       }
     }
-    for (const f of feathers) {
-      if (!f.visible) return;
+    for (const f of targetFeathers) {
+      if (!f.visible) continue;
       f.userData.v.y -= 6 * 0.016;
       f.position.addScaledVector(f.userData.v, 0.016);
       f.rotation.x += f.userData.spin * 0.016;
@@ -714,24 +733,29 @@ function buildPelican() {
       if (t > 1.6) f.visible = false;
     }
   }
-  function resetPose() {
-    group.rotation.set(0, 0, 0);
-    for (const f of feathers) f.visible = false;
+  function resetPose(targetGroup = group, targetFeathers = feathers) {
+    targetGroup.rotation.set(0, 0, 0);
+    targetGroup.position.y = 0;
+    pitch = 0;
+    for (const f of targetFeathers) f.visible = false;
   }
   return { group, update, crashPose, resetPose, head, wheels: [wheelF, wheelR], pedals: crank, eyes,
-    spin: () => spin, headYaw: () => headYaw };
+    spin: () => spin, headYaw: () => headYaw, pitch: () => pitch };
 }
 const pelican = buildPelican();
 pelican.group.position.set(px, py, 0);
 scene.add(pelican.group);
 window.__PELICAN__.wheelSpin = pelican.spin;
 window.__PELICAN__.headYaw = pelican.headYaw;
+window.__PELICAN__.scene = scene;
+window.__PELICAN__.pelicanGroup = pelican.group;
+Object.defineProperty(window.__PELICAN__, 'groupRoll', { get: () => pelican.group.rotation.z });
 
 // ============ PORTRAIT：右上角正面骑车照 ============
 const portraitCanvas = document.getElementById('portrait-canvas');
 const portraitRenderer = new THREE.WebGLRenderer({ canvas: portraitCanvas, antialias: true, alpha: true });
 portraitRenderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-portraitRenderer.setSize(118, 118, false);
+portraitRenderer.setSize(132, 132, false);
 portraitRenderer.outputColorSpace = THREE.SRGBColorSpace;
 portraitRenderer.toneMapping = THREE.ACESFilmicToneMapping;
 const portraitScene = new THREE.Scene();
@@ -751,6 +775,15 @@ const pWheelR = portraitModel.getObjectByName('wheelR');
 const pCrank = portraitModel.getObjectByName('crank');
 const pEyeL = portraitModel.getObjectByName('eyeL');
 const pEyeR = portraitModel.getObjectByName('eyeR');
+// 头像克隆件里的羽毛（PlaneGeometry 网格），供撞车迸溅
+// clone() 会把 userData JSON 序列化，Vector3 退化为普通对象 → 重建回 Vector3
+const pFeathers = [];
+portraitModel.traverse(o => {
+  if (o.isMesh && o.geometry?.type === 'PlaneGeometry') {
+    o.userData.v = new THREE.Vector3();
+    pFeathers.push(o);
+  }
+});
 const portraitCam = new THREE.PerspectiveCamera(34, 1, 0.1, 50);
 portraitCam.position.set(0, 1.5, -3.4);
 portraitCam.lookAt(0, 1.25, 0);
@@ -762,8 +795,21 @@ function renderPortrait() {
   if (pHead) { pHead.rotation.y = pelican.headYaw(); pHead.rotation.z = pelican.head.rotation.z; }
   if (pEyeL) pEyeL.scale.y = pelican.eyes[0].scale.y;
   if (pEyeR) pEyeR.scale.y = pelican.eyes[1].scale.y;
+  // 与主世界联动：撞车摔倒飞出 / 转向倾斜 / 俯仰 / 跳跃位移
+  if (state === 'crashed') {
+    pelican.crashPose(crashTime, portraitModel, pFeathers, 0);
+  } else {
+    portraitModel.rotation.set(pelican.pitch(), 0, pelican.group.rotation.z);
+    portraitModel.position.y = pelican.group.position.y * 0.35;
+    for (const f of pFeathers) f.visible = false;
+  }
   portraitRenderer.render(portraitScene, portraitCam);
 }
+window.__PELICAN__.pitch = pelican.pitch;
+Object.defineProperty(window.__PELICAN__, 'portraitRoll', { get: () => portraitModel.rotation.z });
+Object.defineProperty(window.__PELICAN__, 'portraitPitch', { get: () => portraitModel.rotation.x });
+Object.defineProperty(window.__PELICAN__, 'portraitY', { get: () => portraitModel.position.y });
+Object.defineProperty(window.__PELICAN__, 'crashT', { get: () => crashTime });
 window.__PELICAN__.setCam = (x, y, z, lx, ly, lz) => {
   camera.position.set(x, y, z);
   camera.lookAt(lx, ly, lz);
@@ -789,49 +835,58 @@ function makeCar(kind) {
   const color = CAR_COLORS[Math.floor(Math.random() * CAR_COLORS.length)];
   const bodyMat = new THREE.MeshStandardMaterial({ color, roughness: 0.35, metalness: 0.4 });
   const glassMat = new THREE.MeshStandardMaterial({ color: 0x9fc9e8, roughness: 0.15, metalness: 0.6 });
-  const wheelGeo = new THREE.CylinderGeometry(0.32, 0.32, 0.22, 12);
+  const wheelGeo = new THREE.CylinderGeometry(0.32, 0.32, 0.22, 24);
   const wheelMat = new THREE.MeshStandardMaterial({ color: 0x181818, roughness: 0.9 });
+  const hubMat = new THREE.MeshStandardMaterial({ color: 0xbbbbbb, metalness: 0.6, roughness: 0.3 });
+  // 圆润椭球车身部件
+  const ell = (rx, ry, rz, mat, seg = 28) => {
+    const m = new THREE.Mesh(new THREE.SphereGeometry(1, seg, Math.max(14, seg * 0.7)), mat);
+    m.scale.set(rx, ry, rz);
+    m.castShadow = true;
+    return m;
+  };
   const addWheels = (w, l, y) => {
     for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
       const wh = new THREE.Mesh(wheelGeo, wheelMat);
       wh.rotation.z = Math.PI / 2;
       wh.position.set(sx * w, y, sz * l);
       wh.castShadow = true;
-      g.add(wh);
+      const hub = new THREE.Mesh(new THREE.SphereGeometry(0.13, 16, 12), hubMat);
+      hub.scale.set(0.5, 1, 1);
+      hub.position.copy(wh.position);
+      hub.position.x += sx * 0.12;
+      g.add(wh, hub);
     }
   };
   let halfW, halfL, height;
   if (kind === 'truck') {
     halfW = 1.1; halfL = 3.2; height = 2.4;
-    const cab = new THREE.Mesh(new THREE.BoxGeometry(2.0, 1.5, 1.4), bodyMat);
+    const cab = ell(1.0, 0.78, 0.75, bodyMat);
     cab.position.set(0, 1.05, -2.3);
-    cab.castShadow = true;
-    const box = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.9, 4.4),
-      new THREE.MeshStandardMaterial({ color: 0xd8d8d2, roughness: 0.7 }));
+    const box = ell(1.12, 0.98, 2.25, new THREE.MeshStandardMaterial({ color: 0xd8d8d2, roughness: 0.7 }), 32);
     box.position.set(0, 1.35, 0.7);
-    box.castShadow = true;
-    const windshield = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.6, 0.1), glassMat);
-    windshield.position.set(0, 1.35, -3.0);
+    const windshield = ell(0.82, 0.32, 0.12, glassMat, 20);
+    windshield.position.set(0, 1.4, -2.95);
     g.add(cab, box, windshield);
     addWheels(1.0, 2.4, 0.32);
   } else {
     halfW = 0.9; halfL = 2.0; height = 1.0;
-    const body = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.55, 4.0), bodyMat);
+    const body = ell(0.92, 0.34, 2.05, bodyMat, 32);
     body.position.y = 0.55;
-    body.castShadow = true;
-    const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.5, 2.0), glassMat);
-    cabin.position.set(0, 1.05, 0.15);
-    cabin.castShadow = true;
+    const cabin = ell(0.78, 0.34, 1.05, glassMat, 28);
+    cabin.position.set(0, 1.0, 0.15);
     g.add(body, cabin);
     addWheels(0.85, 1.3, 0.32);
-    // 车头灯/尾灯（朝 -z 为前）
+    // 车头灯/尾灯（朝 -z 为前，圆灯）
     for (const s of [-1, 1]) {
-      const hl = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.12, 0.06),
+      const hl = new THREE.Mesh(new THREE.SphereGeometry(0.09, 16, 12),
         new THREE.MeshBasicMaterial({ color: 0xfff2b0 }));
-      hl.position.set(s * 0.6, 0.6, -2.0);
-      const tl = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.12, 0.06),
+      hl.scale.set(1.2, 0.7, 0.5);
+      hl.position.set(s * 0.22, 0.6, -1.95);
+      const tl = new THREE.Mesh(new THREE.SphereGeometry(0.09, 16, 12),
         new THREE.MeshBasicMaterial({ color: 0xd03030 }));
-      tl.position.set(s * 0.6, 0.6, 2.0);
+      tl.scale.set(1.2, 0.7, 0.5);
+      tl.position.set(s * 0.22, 0.6, 1.95);
       g.add(hl, tl);
     }
   }
@@ -914,7 +969,7 @@ function reset() {
   clearCars();
   if (window.__clearFish) window.__clearFish();
   speed = CONFIG.cruise; px = 1.8; py = 0; vy = 0;
-  distance = 0; fish = 0; score = 0;
+  distance = 0; fish = 0; score = 0; crashTime = 0;
   for (const k in input) input[k] = false;
   jumpQueued = false;
   pelican.resetPose();
@@ -931,6 +986,7 @@ window.__PELICAN__.spawnCar = spawnCar;
 window.__PELICAN__.reset = reset;
 window.__PELICAN__.autoSpawn = true;
 window.__PELICAN__.step = (dt) => update(dt); // 测试用确定性物理步进
+window.__PELICAN__.render = render; // 测试用手动渲染（含头像同步）
 window.__PELICAN__.pauseLoop = false;
 Object.defineProperty(window.__PELICAN__, 'carCount', { get: () => cars.length });
 
@@ -941,16 +997,17 @@ const fishBodyMat = new THREE.MeshStandardMaterial({ color: 0xf5a623, roughness:
 const fishTailMat = new THREE.MeshStandardMaterial({ color: 0x2980b9, roughness: 0.5, side: THREE.DoubleSide });
 function makeFish() {
   const g = new THREE.Group();
-  const body = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.5, 8), fishBodyMat);
-  body.rotation.x = Math.PI / 2;
+  const body = new THREE.Mesh(new THREE.SphereGeometry(0.16, 28, 20), fishBodyMat);
+  body.scale.set(0.85, 0.95, 1.7);
   body.castShadow = true;
-  const tail = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.24, 4), fishTailMat);
-  tail.rotation.x = -Math.PI / 2;
+  const tail = new THREE.Mesh(new THREE.SphereGeometry(0.13, 20, 16), fishTailMat);
+  tail.scale.set(0.35, 0.9, 1.0);
   tail.position.z = 0.32;
-  tail.scale.set(1, 1, 0.4);
-  const eye = new THREE.Mesh(new THREE.SphereGeometry(0.03, 6, 6), new THREE.MeshBasicMaterial({ color: 0x1a1a1a }));
-  eye.position.set(0.08, 0.05, -0.18);
-  g.add(body, tail, eye);
+  const eye = new THREE.Mesh(new THREE.SphereGeometry(0.032, 14, 10), new THREE.MeshBasicMaterial({ color: 0x1a1a1a }));
+  eye.position.set(0.08, 0.05, -0.2);
+  const glint = new THREE.Mesh(new THREE.SphereGeometry(0.012, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+  glint.position.set(0.095, 0.065, -0.225);
+  g.add(body, tail, eye, glint);
   g.visible = false;
   scene.add(g);
   return g;

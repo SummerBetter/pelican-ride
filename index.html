@@ -38,7 +38,7 @@
     font-size: 18px; cursor: pointer; backdrop-filter: blur(3px);
   }
   #portrait {
-    position: fixed; top: 70px; left: 16px; right: auto; z-index: 15; width: 132px; height: 132px;
+    position: fixed; top: 92px; left: 16px; right: auto; z-index: 15; width: 132px; height: 132px;
     border-radius: 20px; overflow: hidden; border: 3px solid rgba(255,255,255,.85);
     box-shadow: 0 4px 16px rgba(0,0,0,.3); background: #bfe3f5;
   }
@@ -48,7 +48,7 @@
     font-size: 11px; color: #fff; background: rgba(20,40,60,.45); padding: 2px 0;
     font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
   }
-  @media (max-width: 480px) { #portrait { width: 96px; height: 96px; top: 64px; } }
+  @media (max-width: 480px) { #portrait { width: 96px; height: 96px; top: 88px; } }
   @media (pointer: coarse) { #touch-controls { display: flex; } }
   #hud {
     position: fixed; top: 14px; left: 16px; z-index: 10;
@@ -736,6 +736,7 @@ function buildPelican() {
   function resetPose(targetGroup = group, targetFeathers = feathers) {
     targetGroup.rotation.set(0, 0, 0);
     targetGroup.position.y = 0;
+    pitch = 0;
     for (const f of targetFeathers) f.visible = false;
   }
   return { group, update, crashPose, resetPose, head, wheels: [wheelF, wheelR], pedals: crank, eyes,
@@ -881,11 +882,11 @@ function makeCar(kind) {
       const hl = new THREE.Mesh(new THREE.SphereGeometry(0.09, 16, 12),
         new THREE.MeshBasicMaterial({ color: 0xfff2b0 }));
       hl.scale.set(1.2, 0.7, 0.5);
-      hl.position.set(s * 0.6, 0.6, -1.95);
+      hl.position.set(s * 0.22, 0.6, -1.95);
       const tl = new THREE.Mesh(new THREE.SphereGeometry(0.09, 16, 12),
         new THREE.MeshBasicMaterial({ color: 0xd03030 }));
       tl.scale.set(1.2, 0.7, 0.5);
-      tl.position.set(s * 0.6, 0.6, 1.95);
+      tl.position.set(s * 0.22, 0.6, 1.95);
       g.add(hl, tl);
     }
   }
